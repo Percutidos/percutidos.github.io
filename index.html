@@ -126,6 +126,17 @@
   .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .trio button { background: transparent; color: var(--text); border: 1px solid var(--edge); font-size: 13px; padding: 6px 4px; }
+  .switch { display: flex; align-items: center; gap: 11px; min-height: 44px; cursor: pointer; position: relative; }
+  .switch input { position: absolute; opacity: 0; }
+  .switch i { flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--well); border: 1px solid var(--edge); position: relative; }
+  .switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--dim); }
+  .switch :checked + i { background: var(--wood); }
+  .switch :checked + i::after { left: 21px; background: #2a0a0c; }
+  .switch :focus-visible + i { outline: 2px solid var(--text); outline-offset: 2px; }
+  #rampBox { display: grid; gap: 8px; padding-top: 4px; }
+  #rampBox label { display: grid; gap: 4px; font-size: 13px; }
+  #rampBox select { padding: 8px 6px; font-size: 16px; }
+  #rampHelp { color: var(--dim); font-size: 13px; }
   details summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
   details .in { display: grid; gap: 16px; padding-top: 8px; }
   .now { text-align: center; color: var(--dim); font-size: 14px; min-height: 26px; padding: 0 16px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -150,7 +161,7 @@
     .hud strong { font-size: 25px; }
     #toggle { min-height: 48px; flex-shrink: 0; }
     .field small { display: none; }
-    body.playing #setup, body.playing #extra { display: none; }
+    body.playing #setup, body.playing #extra, body.playing #ramp { display: none; }
     .hud #drift { font-size: 16px; line-height: 27px; }
   }
   /* Pantallas bajas: el cartel se achica para no tapar el botón */
@@ -261,6 +272,17 @@
   <div class="field" id="tempoBox">
     <div class="row"><label for="bpm">Tempo</label><output id="bpmOut"></output></div>
     <input id="bpm" type="range" min="40" max="180" step="1">
+    <div id="ramp">
+      <label class="switch"><input type="checkbox" id="rampOn"><i></i>Subir el tempo solo</label>
+      <div id="rampBox" hidden>
+        <div class="trio">
+          <label>Cada<select id="every"></select></label>
+          <label>Sube<select id="step"></select></label>
+          <label>Hasta<select id="top"></select></label>
+        </div>
+        <p id="rampHelp"></p>
+      </div>
+    </div>
   </div>
 
   <div class="field">
@@ -364,24 +386,31 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /* ───────── Ajustes guardados ───────── */
-const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: [1, 2], hands: "single", level: "easy", view: "game" };
+const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: [1, 2], hands: "single", level: "easy", view: "game", ramp: false, every: 8, step: 5, top: 140 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem("pulso") || "{}")); } catch {}
+// Tempo del momento: con la subida automática se aparta del elegido, que es el de partida
+let nowBpm = 0, nowLeft = 0, nowFlash = -9;
+const ramping = () => settings.ramp && mode !== "song";
+const playBpm = () => state === "running" && nowBpm ? nowBpm : settings.bpm;
+function showTempoNow() {
+  const live = state === "running" && ramping();
+  $("bpmOut").textContent = playBpm() + " BPM" + (live && nowBpm < settings.top ? `, sube en ${nowLeft} ${nowLeft === 1 ? "compás" : "compases"}` : "");
+}
 function showSettings() {
   $("thrOut").textContent = settings.thr + " dB";
   $("latOut").textContent = settings.lat + " ms";
-  $("bpmOut").textContent = settings.bpm + " BPM";
+  showTempoNow();
   $("musOut").textContent = settings.mus + " %";
   $("volOut").textContent = settings.vol ? settings.vol + " %" : "Silencio";
 }
 for (const k of ["thr", "lat", "vol", "mus", "bpm"]) {
   $(k).value = settings[k];
-  $(k).addEventListener("input", () => { settings[k] = +$(k).value; saveSettings(); if (k === "mus" && music) music.gain.value = musicGain(); if (k === "bpm") retime(); });
+  $(k).addEventListener("input", () => { settings[k] = +$(k).value; saveSettings(); if (k === "mus" && music) music.gain.value = musicGain(); if (k === "bpm") { retime(settings.bpm); showRamp(); } });
 }
 function saveSettings() {
   showSettings();
   try { localStorage.setItem("pulso", JSON.stringify(settings)); } catch {}
 }
-showSettings();
 
 /* ───────── Estado ───────── */
 let state = "idle";             // idle | starting | running
@@ -396,6 +425,8 @@ let notes = [], particles = [], offsets = [];
 let score = 0, combo = 0, maxCombo = 0, tally = { perfect: 0, good: 0, miss: 0 };
 let scanT = 0, slowEnv = 0, lastHit = -1, level = 0;
 let verdict = null, zoneGlow = 0, zoneColor = COLORS.perfect;
+let tempos = [], startBpm = 0;   // tempos: BPM de cada pulso
+showSettings();
 const reading = () => settings.view === "read";
 const goal = () => reading() ? "Golpeá cuando el cursor pase por la nota" : "Golpeá cuando la nota toque la línea";
 
@@ -451,7 +482,7 @@ async function start() {
   t0 = ctx.currentTime + 0.4;
   clock = scanT = ctx.currentTime;
   lastPerf = performance.now();
-  nextClick = beatAt = 0; handRun = []; lastShape = ""; lastTime = -9; block = null; queue = []; titles = []; pending = []; music = null;
+  nextClick = beatAt = 0; handRun = []; lastShape = ""; lastTime = -9; nowBpm = settings.bpm; nowLeft = settings.every; nowFlash = -9; startBpm = settings.bpm; block = null; queue = []; titles = []; pending = []; music = null;
   prepare();
   resize();
 
@@ -466,12 +497,12 @@ async function start() {
   const where = reading() ? "la partitura" : "el carril";
   setStatus(micError ? `${micError} Mientras tanto, jugá con la barra espaciadora o tocando ${where}.`
                      : `Escuchando. También sirven la barra espaciadora y tocar ${where}.`, !!micError);
-  updateHud(); updateAuto();
+  updateHud(); updateAuto(); showTempoNow();
 }
 
 function stop(message, finished) {
   if (state !== "running") return;
-  state = "idle";
+  state = "idle"; $("bpm").value = settings.bpm; showTempoNow();
   if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
   ctx.close();
   ctx = stream = analyser = music = null;
@@ -485,7 +516,7 @@ function stop(message, finished) {
   $("cardTitle").textContent = total ? score.toLocaleString("es") + " puntos" : goal();
   $("card").classList.toggle("done", total > 0);
   $("cardText").textContent = total
-    ? `${tally.perfect} perfectos, ${tally.good} bien, ${tally.miss} fallos\nMejor combo: ${maxCombo}${tempoReport()}`
+    ? `${tally.perfect} perfectos, ${tally.good} bien, ${tally.miss} fallos\nMejor combo: ${maxCombo}${ramping() && nowBpm > startBpm ? `\nSubiste de ${startBpm} a ${nowBpm} BPM` : ""}${tempoReport()}`
     : "Tocá Iniciar cuando quieras empezar.";
   $("card").hidden = false;
 }
@@ -519,7 +550,7 @@ function prepare() {
     titles = [{ time: 0, text: song.name + (k === 1 ? "" : ` (a ${songTempo()} BPM)`) }];
   } else {
     const p = 60 / settings.bpm;
-    beats = [0, 1, 2, 3].map(i => t0 + i * p);
+    beats = [0, 1, 2, 3].map(i => t0 + i * p); tempos = beats.map(() => settings.bpm);
     cursor = t0 + COUNT_IN * p;
   }
   travel = travelGoal();
@@ -527,7 +558,16 @@ function prepare() {
 const musicGain = () => Math.pow(settings.mus / 100, 1.6);
 const newCell = n => ({ n, slots: Array(n).fill(null) });
 
-function addBeat() { const p = 60 / settings.bpm, t = cursor; beats.push(t); cursor += p; return [t, p]; }
+// BPM del pulso i, a partir del que venía: sube al empezar cada tramo de compases
+function rampAt(i, bpm) {
+  const bar = (i - COUNT_IN) / 4;
+  return ramping() && bar > 0 && bar % settings.every === 0 && bpm < settings.top ? Math.min(settings.top, bpm + settings.step) : bpm;
+}
+function addBeat() {
+  const i = beats.length, bpm = rampAt(i, tempos[i - 1]), p = 60 / bpm, t = cursor;
+  beats.push(t); tempos.push(bpm); cursor += p;
+  return [t, p];
+}
 function addNote(slot, note) {
   const beat = beats.length - 1, n = { ...note, beat, slot, state: "live" };
   notes.push(n); cells[beat].slots[slot] = n;
@@ -559,15 +599,23 @@ function extend() {
   }
 }
 // Al mover el tempo en plena práctica, lo que ya está escrito se reacomoda desde el próximo pulso
-function retime() {
+function retime(bpm) {
   if (state !== "running" || mode === "song") return;
   const k = beats.findIndex((b, i) => i >= nextClick && b > ctx.currentTime + 0.2);
   if (k < 0) return;
-  const from = beats[k], r = 60 / settings.bpm / ((beats[k + 1] ?? cursor) - from);
-  const move = t => t <= from ? t : from + (t - from) * r;
-  beats = beats.map(move); cursor = move(cursor);
-  for (const n of notes) if (n.time >= from) { n.time = move(n.time); n.gap *= r; }
-  for (const t of titles) t.time = move(t.time);
+  const old = beats.slice(), was = tempos.slice(), last = old.length - 1;
+  let t = old[k];
+  for (let i = k; i <= last; i++) {
+    bpm = i > k ? rampAt(i, bpm) : bpm;
+    beats[i] = t; tempos[i] = bpm; t += 60 / bpm;
+  }
+  cursor = t;
+  for (const n of notes) if (n.beat >= k) { n.time = beats[n.beat] + n.slot / n.kind * 60 / tempos[n.beat]; n.gap *= was[n.beat] / tempos[n.beat]; }
+  for (const x of titles) if (x.time > old[k]) {
+    let i = k; while (i < last && old[i + 1] <= x.time) i++;
+    x.time = beats[i] + (x.time - old[i]) * was[i] / tempos[i];
+  }
+  lastTime = notes.length ? notes[notes.length - 1].time : lastTime;
 }
 // Elige la subdivisión de cada pulso entre las tildadas. Arranca dos compases con la más lenta.
 let lastFig = 0, lastShape = "", lastTime = -9;
@@ -840,8 +888,8 @@ function resize() {
 const laneCenter = n => W / 2 + (n.hand === "R" ? 1 : -1) * laneW / 4;
 function minGap() {
   if (mode === "song") return songGap;
-  if (mode === "random") return 60 / settings.bpm / Math.max(...settings.figs);
-  return 60 / settings.bpm / rudFinest();
+  if (mode === "random") return 60 / playBpm() / Math.max(...settings.figs);
+  return 60 / playBpm() / rudFinest();
 }
 // Cuanto más juntas las notas, más rápido caen, para que se lean separadas
 const travelGoal = () => clamp(minGap() * 11, 0.8, 2);
@@ -1096,11 +1144,30 @@ function drawQueue(beatPos) {
   g.globalAlpha = 1;
 }
 
+// Lleva a la pantalla el tempo del pulso que suena
+function followTempo(i) {
+  const bpm = tempos[i], left = settings.every - Math.floor(playPos / 4) % settings.every;
+  if (bpm === nowBpm && left === nowLeft) return;
+  if (bpm !== nowBpm) { if (bpm > nowBpm && ramping() && i > COUNT_IN) nowFlash = performance.now(); nowBpm = bpm; makeSprites(); }
+  nowLeft = left;
+  if (ramping()) $("bpm").value = bpm;
+  showTempoNow();
+}
+function drawTempo(read) {
+  const glow = clamp(1 - (performance.now() - nowFlash) / 1600, 0, 1), top = nowBpm >= settings.top;
+  const x = read ? 14 : laneX - 16, y = read ? H - 38 : 30, big = clamp(laneX * 0.3, 20, 30);
+  g.textAlign = read ? "left" : "right";
+  g.fillStyle = glow > 0 ? "#ffe500" : "#fff1dc"; g.font = `800 ${read ? 22 : big}px ${FONT}`; g.fillText(nowBpm, x, y);
+  g.font = `600 12px ${FONT}`; g.fillText(glow > 0 ? `¡+${nowBpm - (tempos[Math.max(0, beatAt - Math.floor(playPos) % 4 - 1)] || nowBpm)}!` : "BPM", x, y + 15);
+  g.fillStyle = "#dfb9a0"; g.fillText(top ? "tope" : `sube en ${nowLeft}`, x, y + 30, read ? 90 : laneX - 20);
+}
+
 function draw(vis, dt) {
   g.clearRect(0, 0, W, H);
   const running = state === "running", read = reading();
   const beatPos = running ? beatPosition(vis) : 0;
   playPos = Math.max(0, beatPos - COUNT_IN);
+  if (running && mode !== "song") followTempo(Math.max(0, Math.floor(beatPos)));
   const pulse = running && beatPos >= 0 ? Math.pow(1 - beatPos % 1, 3) : 0;
   const cx = W / 2;
   if (read) drawRead(pulse, beatPos); else drawLane(vis, running, beatPos, pulse);
@@ -1112,6 +1179,9 @@ function draw(vis, dt) {
   }
   particles = particles.filter(p => p.life > 0);
   g.globalAlpha = 1;
+  g.textAlign = "center";
+
+  if (running && ramping() && nowBpm) drawTempo(read);
   g.textAlign = "center";
 
   // Cuenta previa
@@ -1212,7 +1282,7 @@ function frame() {
       if (analyser) listen();
       sweepMissed(vis);
       travel += (travelGoal() - travel) * Math.min(1, dt * 3);
-      while (titles.length && vis > titles[0].time - 60 / settings.bpm * 1.5) $("now").textContent = titles.shift().text;
+      while (titles.length && vis > titles[0].time - 60 / playBpm() * 1.5) $("now").textContent = titles.shift().text;
     }
   }
   zoneGlow *= Math.exp(-dt * 7);
@@ -1264,6 +1334,21 @@ document.querySelectorAll("#figs input").forEach(x => {
     settings.figs = on; saveSettings(); showLevel(); resize();
   });
 });
+const options = (id, list, say) => { $(id).innerHTML = list.map(n => `<option value="${n}">${say(n)}</option>`).join(""); if (!list.includes(settings[id])) settings[id] = list[Math.floor(list.length / 2)]; $(id).value = settings[id]; };
+options("every", [1, 2, 4, 8, 12, 16, 24, 32], n => n === 1 ? "1 compás" : n + " comp.");
+options("step", [1, 2, 3, 4, 5, 8, 10, 15, 20], n => "+" + n);
+options("top", [60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180], n => n + " BPM");
+function showRamp() {
+  $("rampOn").checked = settings.ramp; $("rampBox").hidden = !settings.ramp;
+  let bpm = settings.bpm, bars = 0, secs = 0;
+  while (bpm < settings.top) { bars += settings.every; secs += settings.every * 240 / bpm; bpm += settings.step; }
+  const m = Math.round(secs / 60);
+  $("rampHelp").textContent = !bars ? "El tempo ya está en el tope. Elegí un «Hasta» más alto."
+    : `De ${settings.bpm} a ${settings.top} BPM en ${bars} ${bars === 1 ? "compás" : "compases"}, ${secs < 50 ? `unos ${Math.round(secs / 5) * 5 || 5} segundos` : m === 1 ? "cerca de 1 minuto" : `unos ${m} minutos`}. Después se queda ahí.`;
+}
+$("rampOn").addEventListener("change", () => { settings.ramp = $("rampOn").checked; saveSettings(); showRamp(); retime(playBpm()); $("rampOn").blur(); });
+for (const k of ["every", "step", "top"]) $(k).addEventListener("change", () => { settings[k] = +$(k).value; saveSettings(); showRamp(); retime(playBpm()); $(k).blur(); });
+showRamp();
 const HANDS_HELP = { single: "Una y una: R L R L.", double: "Dos y dos: R R L L.", random: "Cambia todo el tiempo, sin más de tres seguidas con la misma mano (dos si van rápido)." };
 if (!HANDS_HELP[settings.hands]) settings.hands = "single";
 document.querySelectorAll("[name=hands]").forEach(x => {
