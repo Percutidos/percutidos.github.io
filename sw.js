@@ -1,5 +1,5 @@
 // Con conexión se usa siempre la última versión; sin conexión, la última guardada.
-const CACHE = "percutidos-1";
+const CACHE = "percutidos-2";
 const FILES = ["./", "manifest.webmanifest", "icono-192.png", "icono-512.png", "icono-180.png", "manual.pdf"];
 
 self.addEventListener("install", e => {
