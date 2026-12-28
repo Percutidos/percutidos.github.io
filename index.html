@@ -230,6 +230,14 @@
     </div>
     <div class="box" id="boxFigs">
       <div class="cap">Subdivisiones que pueden salir <div class="figs" id="figs"></div></div>
+      <div class="cap">Dificultad
+        <div class="tabs" role="radiogroup" aria-label="Dificultad">
+          <label><input type="radio" name="level" value="easy">Fácil</label>
+          <label><input type="radio" name="level" value="mid">Medio</label>
+          <label><input type="radio" name="level" value="hard">Difícil</label>
+        </div>
+        <small id="levelHelp"></small>
+      </div>
       <div class="cap">Manos
         <div class="tabs" role="radiogroup" aria-label="Manos">
           <label><input type="radio" name="hands" value="single">Simples</label>
@@ -305,6 +313,17 @@ const FIGS = [
   { n: 8, name: "Fusas", color: "#dc4dff", peso: 1 },
 ];
 
+// Combinaciones dentro de un pulso, según la subdivisión tildada: x = golpe, - = nada.
+// "mid" sale en Medio y en Difícil; "hard", que suma silencios y contratiempos, solo en Difícil.
+const COMBOS = {
+  1: { mid: [], hard: ["-"] },
+  2: { mid: [], hard: ["-x"] },
+  3: { mid: ["x-x", "xx-"], hard: ["-xx", "-x-", "--x"] },
+  4: { mid: ["x-xx", "xxx-", "x--x", "xx-x"], hard: ["-xxx", "--xx", "-xx-", "-x-x", "xx--", "---x"] },
+  6: { mid: ["x-xxxx", "xxxxx-", "x-x-xx", "xxx-x-"], hard: ["xx-xxx", "xxxx--", "--xxxx", "xxx--x", "x-xx-x"] },
+  8: { mid: ["x---xxxx", "xxxxx---", "x-x-xxxx", "xxxxx-x-"], hard: ["xxx-xxx-", "x-xxx-xx", "x-xxxxx-", "--x-xxxx", "xxx-x---"] },
+};
+
 // Rudimentos. Mayúscula = golpe, minúscula = adorno previo (flam, drag), > = acento, - = silencio
 const RUDIMENTS = [
   ["Golpes simples", 4, ">RLRL >RLRL"],
@@ -333,7 +352,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /* ───────── Ajustes guardados ───────── */
-const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: [1, 2], hands: "single", view: "game" };
+const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: [1, 2], hands: "single", level: "easy", view: "game" };
 try { Object.assign(settings, JSON.parse(localStorage.getItem("pulso") || "{}")); } catch {}
 function showSettings() {
   $("thrOut").textContent = settings.thr + " dB";
@@ -420,7 +439,7 @@ async function start() {
   t0 = ctx.currentTime + 0.4;
   clock = scanT = ctx.currentTime;
   lastPerf = performance.now();
-  nextClick = beatAt = 0; handRun = []; queue = []; titles = []; pending = []; music = null;
+  nextClick = beatAt = 0; handRun = []; lastShape = ""; lastTime = -9; queue = []; titles = []; pending = []; music = null;
   prepare();
   resize();
 
@@ -513,9 +532,14 @@ function extend() {
   const need = COUNT_IN + (reading() ? (firstLine() + page.rows) * page.per * 4 : Math.floor(playPos) + 10);
   while (cursor < until || beats.length < need) {
     if (mode === "random") {
-      const n = nextFig(bars), [t, p] = addBeat();
+      const shape = nextBeat(bars), n = shape.length, [t, p] = addBeat();
       cells[beats.length - 1] = newCell(n);
-      for (let i = 0; i < n; i++) addNote(i, { time: t + i * p / n, gap: p / n, kind: n, hand: nextHand(settings.hands, p / n) });
+      const at = hitsOf(shape);
+      at.forEach((i, j) => {
+        const time = t + i * p / n, gap = Math.min(p, ((at[j + 1] ?? n) - i) * p / n, time - lastTime);
+        lastTime = time;
+        addNote(i, { time, gap, kind: n, hand: nextHand(settings.hands, gap) });
+      });
       bars++;
     } else {
       if (!queue.length) refill(cursor);
@@ -541,14 +565,30 @@ function retime() {
   for (const t of titles) t.time = move(t.time);
 }
 // Elige la subdivisión de cada pulso entre las tildadas. Arranca dos compases con la más lenta.
-let lastFig = 0;
+let lastFig = 0, lastShape = "", lastTime = -9;
 function nextFig(i) {
-  const on = FIGS.filter(f => settings.figs.includes(f.n));
-  if (i < 8) return lastFig = on[0].n;
-  if (i % 2 && Math.random() < 0.4) return lastFig;      // a veces repite, para que se arme una frase
-  let x = Math.random() * on.reduce((a, f) => a + f.peso, 0);
-  for (const f of on) if ((x -= f.peso) < 0) return lastFig = f.n;
+  const on = FIGS.filter(f => settings.figs.includes(f.n)), hard = settings.level === "hard";
+  if (i < (hard ? 4 : 8)) return lastFig = on[0].n;
+  if (!hard && i % 2 && Math.random() < 0.4) return lastFig;      // a veces repite, para que se arme una frase
+  const w = f => settings.level === "easy" ? f.peso : f.n > 2 ? 4 : 2;   // en Medio y Difícil pesan más las que se combinan
+  let x = Math.random() * on.reduce((a, f) => a + w(f), 0);
+  for (const f of on) if ((x -= w(f)) < 0) return lastFig = f.n;
   return lastFig = on[on.length - 1].n;
+}
+// El dibujo de un pulso: "xxxx" son cuatro semis, "x-xx" una corchea y dos semis
+const hitsOf = shape => [...shape].map((c, i) => c === "x" ? i : -1).filter(i => i >= 0);
+function nextBeat(i) {
+  const before = lastFig, n = nextFig(i), full = "x".repeat(n), { mid, hard } = COMBOS[n], lv = settings.level;
+  const chance = lv === "hard" ? (n === 1 ? 0.2 : n === 2 ? 0.4 : 0.8) : lv === "mid" ? 0.75 : 0;
+  let shape = full;
+  if (i >= (lv === "hard" ? 4 : 8)) {
+    if (lv === "mid" && n === before && i % 2 && lastShape.length === n && Math.random() < 0.4) shape = lastShape;
+    else if (Math.random() < chance) {
+      const pool = (lv === "hard" ? [...mid, ...hard] : mid).filter(x => x !== lastShape && !(x === "-" && !lastShape.endsWith("x")));
+      if (pool.length) shape = pick(pool);
+    }
+  }
+  return lastShape = shape;
 }
 // Qué mano toca: simples RLRL, dobles RRLL, o al azar sin repetir de más la misma mano
 let handRun = [];
@@ -1182,7 +1222,7 @@ document.querySelectorAll("#figs input").forEach(x => {
   x.addEventListener("change", () => {
     const on = [...document.querySelectorAll("#figs input:checked")].map(y => +y.value);
     if (!on.length) return void (x.checked = true);       // siempre queda al menos una
-    settings.figs = on; saveSettings(); resize();
+    settings.figs = on; saveSettings(); showLevel(); resize();
   });
 });
 const HANDS_HELP = { single: "Una y una: R L R L.", double: "Dos y dos: R R L L.", random: "Cambia todo el tiempo, sin más de tres seguidas con la misma mano (dos si van rápido)." };
@@ -1192,6 +1232,18 @@ document.querySelectorAll("[name=hands]").forEach(x => {
   x.addEventListener("change", () => { settings.hands = x.value; saveSettings(); $("handsHelp").textContent = HANDS_HELP[x.value]; });
 });
 $("handsHelp").textContent = HANDS_HELP[settings.hands];
+const LEVEL_HELP = {
+  easy: () => "Figuras enteras, una por pulso.",
+  mid: () => settings.figs.some(n => n > 2) ? "Combina figuras dentro del pulso, como una corchea y dos semis." : "Para que combine figuras, tildá también tresillos, semicorcheas o más rápidas.",
+  hard: () => settings.figs.some(n => n > 2) ? "Muchas más combinaciones, con silencios y contratiempos." : "Suma silencios y contratiempos. Con tresillos o semicorcheas aparecen muchas más combinaciones."
+};
+if (!LEVEL_HELP[settings.level]) settings.level = "easy";
+const showLevel = () => { $("levelHelp").textContent = LEVEL_HELP[settings.level](); };
+document.querySelectorAll("[name=level]").forEach(x => {
+  x.checked = x.value === settings.level;
+  x.addEventListener("change", () => { settings.level = x.value; saveSettings(); showLevel(); });
+});
+showLevel();
 document.querySelectorAll("[name=vista]").forEach(x => {
   x.checked = (x.value === "read") === reading();
   x.addEventListener("change", () => { settings.view = x.value; saveSettings(); playInfo(); if (!score) $("cardTitle").textContent = goal(); });
@@ -1361,8 +1413,8 @@ function songNotes(kind) {
   for (let i = 0; i < B.length - 1; i++) {
     const p = B[i + 1] - B[i];
     const near = power.slice(Math.max(0, i - 8), i + 9).sort((a, b) => a - b), ref = near[Math.floor(near.length * 0.75)] || 1;
-    const n = kind === "mix" ? nextFig(i) : 0;
-    const slots = n ? Array.from({ length: n }, (_, j) => j / n) : kind === "beat" ? [0]
+    const shape = kind === "mix" ? nextBeat(i) : "", n = shape.length;
+    const slots = n ? hitsOf(shape).map(j => j / n) : kind === "beat" ? [0]
       : bands[kind] ? bands[kind][i]
       : [0, 0.25, 0.5, 0.75].filter(s => at(B[i] + s * p) > ref * (s === 0 ? 0.3 : s === 0.5 ? 0.45 : 0.7) && (s % 0.5 === 0 || p > 0.44));
     const fig = n || (slots.some(s => s % 0.5) ? 4 : slots.includes(0.5) ? 2 : 1);
