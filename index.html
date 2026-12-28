@@ -230,6 +230,8 @@
     </div>
     <div class="box" id="boxFigs">
       <div class="cap">Subdivisiones que pueden salir <div class="figs" id="figs"></div></div>
+    </div>
+    <div class="box" id="boxLevel">
       <div class="cap">Dificultad
         <div class="tabs" role="radiogroup" aria-label="Dificultad">
           <label><input type="radio" name="level" value="easy">Fácil</label>
@@ -238,6 +240,8 @@
         </div>
         <small id="levelHelp"></small>
       </div>
+    </div>
+    <div class="box" id="boxHands">
       <div class="cap">Manos
         <div class="tabs" role="radiogroup" aria-label="Manos">
           <label><input type="radio" name="hands" value="single">Simples</label>
@@ -324,27 +328,35 @@ const COMBOS = {
   8: { mid: ["x---xxxx", "xxxxx---", "x-x-xxxx", "xxxxx-x-"], hard: ["xxx-xxx-", "x-xxx-xx", "x-xxxxx-", "--x-xxxx", "xxx-x---"] },
 };
 
-// Rudimentos. Mayúscula = golpe, minúscula = adorno previo (flam, drag), > = acento, - = silencio
+// Rudimentos. Mayúscula = golpe, minúscula = adorno previo (flam, drag), > = acento, - = silencio.
+// El último número es el nivel desde el que aparece en Sorpresa
 const RUDIMENTS = [
-  ["Golpes simples", 4, ">RLRL >RLRL"],
-  ["Golpes dobles", 4, "RRLL RRLL"],
-  ["Paradiddle simple", 4, ">RLRR >LRLL"],
-  ["Paradiddle invertido", 4, ">RLLR >LRRL"],
-  ["Paradiddle doble", 3, ">RLRLRR >LRLRLL"],
-  ["Paradiddle triple", 4, ">RLRLRLRR >LRLRLRLL"],
-  ["Paradiddle-diddle", 3, ">RLRRLL"],
-  ["Simple de cuatro", 3, "RLR >L--"],
-  ["Redoble de 5", 4, "RRLL >R--- LLRR >L---"],
-  ["Redoble de 6", 3, ">RLLRR>L"],
-  ["Redoble de 7", 4, "RRLLRR>L-"],
-  ["Redoble de 9", 4, "RRLLRRLL >R--- ---- LLRRLLRR >L--- ----"],
-  ["Flam", 1, "lR rL"],
-  ["Flam accent", 3, "l>RLR r>LRL"],
-  ["Flam tap", 2, "lRR rLL"],
-  ["Tresillo suizo", 3, "lRRL"],
-  ["Drag", 1, "llR rrL"],
-  ["Ratamacue simple", 3, "llRLR >L-- rrLRL >R--"],
+  ["Golpes simples", 4, ">RLRL >RLRL", 1],
+  ["Golpes dobles", 4, "RRLL RRLL", 1],
+  ["Paradiddle simple", 4, ">RLRR >LRLL", 1],
+  ["Paradiddle invertido", 4, ">RLLR >LRRL", 2],
+  ["Paradiddle doble", 3, ">RLRLRR >LRLRLL", 2],
+  ["Paradiddle triple", 4, ">RLRLRLRR >LRLRLRLL", 2],
+  ["Paradiddle-diddle", 3, ">RLRRLL", 2],
+  ["Simple de cuatro", 3, "RLR >L--", 1],
+  ["Redoble de 5", 4, "RRLL >R--- LLRR >L---", 1],
+  ["Redoble de 6", 3, ">RLLRR>L", 2],
+  ["Redoble de 7", 4, "RRLLRR>L-", 2],
+  ["Redoble de 9", 4, "RRLLRRLL >R--- ---- LLRRLLRR >L--- ----", 2],
+  ["Flam", 1, "lR rL", 2],
+  ["Flam accent", 3, "l>RLR r>LRL", 3],
+  ["Flam tap", 2, "lRR rLL", 3],
+  ["Tresillo suizo", 3, "lRRL", 3],
+  ["Drag", 1, "llR rrL", 3],
+  ["Ratamacue simple", 3, "llRLR >L-- rrLRL >R--", 3],
 ];
+
+// Ritmos con los que se combina un rudimento en Medio y Difícil, según su figura
+const RUD_SHAPES = {
+  mid: { 1: ["x", "xx"], 2: ["xx", "x-xx", "xxx-"], 3: ["xxx", ...COMBOS[3].mid], 4: ["xxxx", ...COMBOS[4].mid] },
+  hard: { 1: ["x", "xx", "-x", "xxx"], 2: ["xx", "-x", "xxx", "-xxx", ...COMBOS[4].mid], 3: ["xxx", "xx", ...COMBOS[3].mid, ...COMBOS[3].hard], 4: ["xxxx", "xxx", "-x", ...COMBOS[4].mid, ...COMBOS[4].hard] },
+};
+const LEVELS = { easy: 1, mid: 2, hard: 3 };
 
 const COLORS = { perfect: "#ffd166", good: "#fff0d2", miss: "#ff8c6b" };
 const $ = id => document.getElementById(id);
@@ -439,7 +451,7 @@ async function start() {
   t0 = ctx.currentTime + 0.4;
   clock = scanT = ctx.currentTime;
   lastPerf = performance.now();
-  nextClick = beatAt = 0; handRun = []; lastShape = ""; lastTime = -9; queue = []; titles = []; pending = []; music = null;
+  nextClick = beatAt = 0; handRun = []; lastShape = ""; lastTime = -9; block = null; queue = []; titles = []; pending = []; music = null;
   prepare();
   resize();
 
@@ -542,14 +554,7 @@ function extend() {
       });
       bars++;
     } else {
-      if (!queue.length) refill(cursor);
-      const [t, p] = addBeat();
-      cells[beats.length - 1] = newCell(sub);
-      for (let i = 0; i < sub; i++) {
-        if (!queue.length) refill(t + i * p / sub);
-        const k = queue.shift();
-        if (k.hand) addNote(i, { time: t + i * p / sub, gap: p / sub, kind: sub, ...k });
-      }
+      rudBeat();
     }
   }
 }
@@ -604,22 +609,53 @@ function nextHand(how, gap) {
 }
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
-// Carga la próxima vuelta del rudimento (en "Sorpresa", dos vueltas de uno nuevo)
-let lastPick = null;
-function refill(time) {
-  const v = $("rud").value;
-  if (v === "surprise") {
-    let c; do c = pick(RUDIMENTS); while (c === lastPick);
-    lastPick = c; sub = c[1];
-    const seq = parse(c[2]), loops = Math.max(2, Math.ceil(8 * sub / seq.length));
-    for (let i = 0; i < loops; i++) queue.push(...seq);
-    titles.push({ time, text: c[0] + ":  " + c[2] });
-  } else {
-    sub = +$("sub").value;
-    const [name, , text] = v === "custom" ? ["Tu combinación", 0, settings.custom] : RUDIMENTS[v];
-    queue.push(...parse(text));
-    if (!titles.length && !$("now").textContent) titles.push({ time: 0, text: name + ":  " + text });
+/* Rudimentos por tramos. Fácil: tal como se escriben. Medio: dos compases escritos y dos con las
+   mismas manos sobre figuras combinadas. Difícil: un compás escrito y dos combinados. */
+let lastPick = null, block = null;
+// La dificultad vale para Sorpresa; un rudimento elegido se toca siempre como está escrito
+const rudLevel = () => $("rud").value === "surprise" ? settings.level : "easy";
+function newBlock(time) {
+  const v = $("rud").value, surprise = v === "surprise", lv = rudLevel(), old = block;
+  const mixed = lv !== "easy" && !!old && !old.mixed;
+  let rud = old && old.rud;
+  if (!old || surprise && !mixed) {
+    if (surprise) {
+      const pool = RUDIMENTS.filter(x => x[3] <= LEVELS[lv]);
+      do rud = pick(pool); while (rud === lastPick);
+      lastPick = rud;
+    } else rud = v === "custom" ? ["Tu combinación", 0, settings.custom] : RUDIMENTS[v];
   }
+  sub = surprise ? rud[1] : +$("sub").value;
+  const seq = parse(rud[2]);
+  block = { rud, mixed, seq, hits: seq.filter(k => k.hand), at: 0,
+    left: mixed ? 8 : lv === "hard" ? 4 : Math.max(8, 2 * seq.length / sub) };
+  if (!old || surprise || old.mixed !== mixed) titles.push({ time: old ? time : 0, text: rud[0] + (mixed ? ", combinado:  " : ":  ") + rud[2] });
+}
+function rudBeat() {
+  if (!block || block.left <= 0 && !queue.length) newBlock(cursor);
+  block.left--;
+  const [t, p] = addBeat();
+  if (!block.mixed) {
+    cells[beats.length - 1] = newCell(sub);
+    for (let i = 0; i < sub; i++) {
+      if (!queue.length) queue.push(...block.seq);
+      const k = queue.shift();
+      if (k.hand) addNote(i, { time: lastTime = t + i * p / sub, gap: p / sub, kind: sub, ...k });
+    }
+    return;
+  }
+  const shape = lastShape = pick(RUD_SHAPES[rudLevel()][sub].filter(x => x !== lastShape)), n = shape.length, at = hitsOf(shape);
+  cells[beats.length - 1] = newCell(n);
+  at.forEach((i, j) => {
+    const time = t + i * p / n, gap = Math.min(p, ((at[j + 1] ?? n) - i) * p / n, time - lastTime);
+    lastTime = time;
+    addNote(i, { time, gap, kind: n, ...block.hits[block.at++ % block.hits.length] });
+  });
+}
+// La subdivisión más chica que puede salir en Rudimentos
+function rudFinest() {
+  if ($("rud").value === "surprise") return 4;
+  return +$("sub").value;
 }
 
 function parse(text) {
@@ -805,7 +841,7 @@ const laneCenter = n => W / 2 + (n.hand === "R" ? 1 : -1) * laneW / 4;
 function minGap() {
   if (mode === "song") return songGap;
   if (mode === "random") return 60 / settings.bpm / Math.max(...settings.figs);
-  return 60 / settings.bpm / ($("rud").value === "surprise" ? 4 : +$("sub").value);
+  return 60 / settings.bpm / rudFinest();
 }
 // Cuanto más juntas las notas, más rápido caen, para que se lean separadas
 const travelGoal = () => clamp(minGap() * 11, 0.8, 2);
@@ -965,7 +1001,8 @@ function densest() {
   if (mode === "random" || mode === "song" && songKind() === "mix") return Math.max(...settings.figs);
   if (mode === "song") return songKind() === "beat" ? 1 : 4;
   const v = $("rud").value, seq = v === "custom" ? parse(settings.custom) : RUDIMENTS[v] && parse(RUDIMENTS[v][2]);
-  return v === "surprise" ? 4 : +$("sub").value + (seq && seq.some(k => k.grace) ? 1.01 : 0)   // el resto marca que hay adornos;
+  if (v === "surprise") return 4 + (settings.level === "easy" ? 0 : 1.01);
+  return rudFinest() + (seq && seq.some(k => k.grace) ? 1.01 : 0)   // el resto marca que hay adornos;
 }
 function makePage() {
   const big = W > 700, maxN = densest(), w = Math.min(W - 12, 1120), avail = w - 24, room = H - 72;
@@ -1204,11 +1241,13 @@ function showSetup() {
   $("boxRud").hidden = mode !== "rud"; $("boxSong").hidden = mode !== "song"; $("tempoBox").hidden = mode === "song";
   const mix = songKind() === "mix";
   $("playBox").hidden = mix;
-  $("boxFigs").hidden = !(mode === "random" || mode === "song" && song && mix);
+  $("boxFigs").hidden = $("boxHands").hidden = !(mode === "random" || mode === "song" && song && mix);
+  $("boxLevel").hidden = mode === "rud" ? $("rud").value !== "surprise" : $("boxFigs").hidden;
+  showLevel();
   $("boxFix").hidden = !(mode === "song" && song);
   const v = $("rud").value;
   $("customBox").hidden = v !== "custom"; $("subBox").hidden = v === "surprise";
-  $("stick").textContent = v === "custom" ? "" : v === "surprise" ? "Dos vueltas o más de cada uno, sin avisar." : RUDIMENTS[v][2];
+  $("stick").textContent = v === "custom" ? "" : v === "surprise" ? "Van cambiando solos, sin avisar." : RUDIMENTS[v][2];
   const ok = parse(settings.custom);
   $("customHelp").textContent = ok ? "R derecha, L izquierda, >R acento, - silencio, lR flam." : "No se entiende. Usá solo R, L, > y -, por ejemplo: >RLRR LRLL";
   $("customHelp").classList.toggle("bad", !ok);
@@ -1233,15 +1272,17 @@ document.querySelectorAll("[name=hands]").forEach(x => {
 });
 $("handsHelp").textContent = HANDS_HELP[settings.hands];
 const LEVEL_HELP = {
-  easy: () => "Figuras enteras, una por pulso.",
-  mid: () => settings.figs.some(n => n > 2) ? "Combina figuras dentro del pulso, como una corchea y dos semis." : "Para que combine figuras, tildá también tresillos, semicorcheas o más rápidas.",
-  hard: () => settings.figs.some(n => n > 2) ? "Muchas más combinaciones, con silencios y contratiempos." : "Suma silencios y contratiempos. Con tresillos o semicorcheas aparecen muchas más combinaciones."
+  easy: () => mode !== "rud" ? "Figuras enteras, una por pulso." : "Los rudimentos más básicos, tal como se escriben.",
+  mid: () => mode === "rud" ? "Más rudimentos. Primero cada uno escrito y después sus manos en figuras combinadas."
+    : settings.figs.some(n => n > 2) ? "Combina figuras dentro del pulso, como una corchea y dos semis." : "Para que combine figuras, tildá también tresillos, semicorcheas o más rápidas.",
+  hard: () => mode === "rud" ? "Los 18 rudimentos, con sus manos en muchas más combinaciones, silencios y contratiempos."
+    : settings.figs.some(n => n > 2) ? "Muchas más combinaciones, con silencios y contratiempos." : "Suma silencios y contratiempos. Con tresillos o semicorcheas aparecen muchas más combinaciones."
 };
 if (!LEVEL_HELP[settings.level]) settings.level = "easy";
 const showLevel = () => { $("levelHelp").textContent = LEVEL_HELP[settings.level](); };
 document.querySelectorAll("[name=level]").forEach(x => {
   x.checked = x.value === settings.level;
-  x.addEventListener("change", () => { settings.level = x.value; saveSettings(); showLevel(); });
+  x.addEventListener("change", () => { settings.level = x.value; saveSettings(); showLevel(); resize(); });
 });
 showLevel();
 document.querySelectorAll("[name=vista]").forEach(x => {
