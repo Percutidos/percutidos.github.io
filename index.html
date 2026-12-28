@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Percutidos</title>
+<meta name="description" content="Juego gratuito para practicar ritmo, rudimentos y lectura musical con palillos, un pad y el micrófono del celular o la computadora.">
+<meta property="og:title" content="Percutidos">
+<meta property="og:description" content="Practicá ritmo, rudimentos y lectura musical con palillos y un pad. Gratis.">
+<meta name="theme-color" content="#5a171b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Percutidos">
+<style>
+  :root {
+    --bg: #5a171b; --panel: #330b0e; --well: #22070a; --line: #6d2e2c; --edge: #96584a;
+    --text: #fff1dc; --dim: #dfb9a0;
+    --wood: #dba65c; --mark: #fff1dc; --good: #ffd166; --off: #ff9c7d;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    color: var(--text); background-color: var(--bg);
+    background-image:
+      repeating-linear-gradient(0deg, rgba(0, 0, 0, .13) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, rgba(255, 190, 160, .05) 0 1px, transparent 1px 3px),
+      radial-gradient(120% 90% at 35% 0%, #7d2426, #5a171b 55%, #380c10);
+    font: 15px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    display: grid; grid-template-columns: minmax(0, 1fr) 330px;
+    height: 100vh; height: 100dvh; overflow: hidden;
+  }
+  .stage { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .hud {
+    display: flex; justify-content: space-between; align-items: end;
+    width: 100%; max-width: 420px; margin: 0 auto; padding: 16px 20px 10px;
+  }
+  .hud div:last-child { text-align: right; }
+  .hud span { display: block; color: var(--dim); font-size: 13px; }
+  .hud strong { font-size: 32px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #mult { color: var(--good); }
+  .view { position: relative; flex: 1; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: manipulation; }
+  .card {
+    position: absolute; inset: 0; margin: auto; width: min(290px, 86%); height: fit-content;
+    text-align: center; padding: 20px; background: rgba(38, 8, 11, .94);
+    border: 1px solid var(--line); border-radius: 14px;
+  }
+  .card[hidden] { display: none; }
+  .brand { font-size: 34px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; color: var(--wood); text-shadow: 0 2px 0 rgba(0, 0, 0, .45); margin-bottom: 14px; }
+  .card h1 { font-size: 19px; line-height: 1.2; margin-bottom: 8px; text-wrap: balance; }
+  .card p { color: var(--dim); white-space: pre-line; }
+
+  aside {
+    background: var(--panel); border-left: 1px solid var(--line);
+    padding: 24px 22px; display: flex; flex-direction: column; gap: 22px; overflow-y: auto;
+  }
+  button { font: inherit; cursor: pointer; border-radius: 10px; min-height: 44px; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  #toggle {
+    background: var(--wood); color: #2a0a0c; border: 0; min-height: 54px;
+    font-size: 18px; font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 241, 220, .45), 0 3px 10px rgba(0, 0, 0, .35);
+  }
+  #toggle.on { background: transparent; color: var(--mark); border: 2px solid var(--mark); box-shadow: none; }
+  #toggle:disabled { opacity: .6; cursor: wait; }
+  #status { color: var(--dim); font-size: 14px; }
+  #status.error { color: #ffb199; }
+  .field .row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .field label { font-weight: 600; }
+  .field output { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .field small { display: block; color: var(--dim); font-size: 13px; }
+
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; background: none;
+    width: 100%; height: 44px; display: block; margin: 0; cursor: pointer; position: relative;
+  }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+  input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--wood); box-shadow: 0 0 0 2px var(--text); }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--wood); box-shadow: 0 0 0 2px var(--text); }
+
+  /* El umbral se arrastra directamente sobre el medidor de nivel */
+  .meter { position: relative; height: 44px; }
+  .meter .track { position: absolute; inset: 9px 7px; border-radius: 5px; background: var(--well); overflow: hidden; }
+  .meter .fill { position: absolute; inset: 0; background: linear-gradient(90deg, #8a5f2c, var(--wood)); transform: scaleX(0); transform-origin: left; }
+  .meter.hit .fill { background: var(--good); }
+  .meter input { position: absolute; inset: 0; }
+  .meter input::-webkit-slider-runnable-track { height: 44px; background: none; }
+  .meter input::-moz-range-track { height: 44px; background: none; }
+  .meter input::-webkit-slider-thumb { width: 14px; height: 40px; margin-top: 2px; border-radius: 5px; background: var(--mark); border: 4px solid var(--panel); }
+  .meter input::-moz-range-thumb { width: 6px; height: 32px; border-radius: 5px; background: var(--mark); border: 4px solid var(--panel); }
+
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--well); padding: 4px; border-radius: 12px; border: 0; }
+  .tabs label { position: relative; text-align: center; padding: 9px 2px; border-radius: 9px; color: var(--dim); font-weight: 600; font-size: 14px; cursor: pointer; }
+  .tabs input { position: absolute; opacity: 0; }
+  .tabs label:has(:checked) { background: var(--wood); color: #2a0a0c; }
+  .tabs label:has(:focus-visible) { outline: 2px solid var(--text); }
+  fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: 14px; }
+  fieldset:disabled { opacity: .55; }
+  [hidden] { display: none !important; }
+  .box { display: grid; gap: 12px; }
+  .box > label, .box .cap { font-weight: 600; display: grid; gap: 5px; }
+  select, input[type=text] { font: inherit; font-size: 16px; width: 100%; min-height: 44px; padding: 8px 10px; color: var(--text); background: var(--well); border: 1px solid var(--edge); border-radius: 10px; }
+  .tabs.two { grid-template-columns: 1fr 1fr; }
+  .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .figs label { position: relative; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--dim); font-size: 14px; font-weight: 600; cursor: pointer; }
+  .figs input { position: absolute; opacity: 0; }
+  .figs i { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--c); display: grid; place-items: center; font: 800 12px/1 system-ui, sans-serif; color: #2a0a0c; }
+  .figs label:has(:checked) { color: var(--text); border-color: var(--c); background: var(--well); }
+  .figs label:has(:checked) i { background: var(--c); }
+  .figs label:has(:checked) i::after { content: "✓"; }
+  .figs label:has(:focus-visible) { outline: 2px solid var(--text); }
+  .box small, .box output { color: var(--dim); font-size: 13px; font-weight: 400; }
+  .box .bad { color: #ffb199; }
+  .file { display: grid; place-items: center; text-align: center; min-height: 56px; padding: 10px; border: 1.5px dashed var(--edge); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
+  .file:has(:focus-visible) { outline: 2px solid var(--text); }
+  .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .trio button { background: transparent; color: var(--text); border: 1px solid var(--edge); font-size: 13px; padding: 6px 4px; }
+  details summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+  details .in { display: grid; gap: 16px; padding-top: 8px; }
+  .now { text-align: center; color: var(--dim); font-size: 14px; min-height: 26px; padding: 0 16px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now, #stick, #custom { font-family: ui-monospace, Consolas, Menlo, monospace; }
+  .hud #drift { font-size: 18px; line-height: 35px; }
+  .hud .mid { text-align: center; }
+
+  #auto, .soft { width: 100%; background: transparent; color: var(--text); border: 1px solid var(--edge); padding: 8px 12px; font-size: 14px; }
+  #auto:disabled, .soft:disabled { color: var(--dim); border-color: var(--line); cursor: default; }
+
+  #extra { display: grid; gap: 10px; }
+  #extra a { color: var(--text); padding: 10px 0; }
+  #extra p { color: var(--dim); font-size: 14px; }
+
+  @media (max-width: 800px) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    aside { border-left: 0; border-top: 1px solid var(--line); padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); gap: 8px; max-height: 50dvh; }
+    .hud { padding: 10px 18px 6px; }
+    .hud strong { font-size: 25px; }
+    #toggle { min-height: 48px; flex-shrink: 0; }
+    .field small { display: none; }
+    body.playing #setup, body.playing #extra { display: none; }
+    .hud #drift { font-size: 16px; line-height: 27px; }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="hud">
+    <div><span>Puntos</span><strong id="score">0</strong></div>
+    <div class="mid"><span>Tu tempo</span><strong id="drift">–</strong></div>
+    <div><span>Combo</span><strong><span id="combo" style="display:inline;color:inherit;font-size:inherit">0</span> <b id="mult">×1</b></strong></div>
+  </div>
+  <p class="now" id="now"></p>
+  <div class="view">
+    <canvas id="cv" aria-label="Notas para tocar"></canvas>
+    <div class="card" id="card">
+      <div class="brand">Percutidos</div>
+      <h1 id="cardTitle">Golpeá cuando la nota toque la línea</h1>
+      <p id="cardText">Tocá en un pad de goma, en la mesa o en cualquier superficie que suene seco.</p>
+    </div>
+  </div>
+</main>
+
+<aside>
+  <button id="toggle" type="button">Iniciar</button>
+  <p id="status" role="status">Al iniciar, el navegador te va a pedir permiso para usar el micrófono.</p>
+
+  <fieldset id="setup">
+    <div class="tabs two" role="radiogroup" aria-label="Cómo ver las notas">
+      <label><input type="radio" name="vista" value="game" checked>Juego</label>
+      <label><input type="radio" name="vista" value="read">Lectura musical</label>
+    </div>
+    <div class="tabs" role="radiogroup" aria-label="Qué practicar">
+      <label><input type="radio" name="mode" value="random" checked>Al azar</label>
+      <label><input type="radio" name="mode" value="rud">Rudimentos</label>
+      <label><input type="radio" name="mode" value="song">Canción</label>
+    </div>
+    <div class="box" id="boxRud" hidden>
+      <label>Rudimento <select id="rud"></select></label>
+      <label id="customBox" hidden>Tu combinación
+        <input type="text" id="custom" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <small id="customHelp"></small></label>
+      <label id="subBox">Figura <select id="sub">
+        <option value="1">Negras</option><option value="2">Corcheas</option>
+        <option value="3">Tresillos</option><option value="4">Semicorcheas</option></select></label>
+      <output id="stick"></output>
+    </div>
+    <div class="box" id="boxSong" hidden>
+      <label class="file"><input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"><span id="fileName">Elegir canción (MP3, WAV…)</span></label>
+      <output id="songInfo">La canción no sale de tu equipo. Usá auriculares con cable para que la música no entre por el micrófono.</output>
+      <div class="box" id="songOpts" hidden>
+        <div class="field">
+          <div class="row"><label for="songBpm">Tempo de la canción</label><output id="songBpmOut"></output></div>
+          <input id="songBpm" type="range" step="1">
+          <button type="button" class="soft" id="songReset">Volver al tempo original</button>
+        </div>
+        <div class="tabs two" role="radiogroup" aria-label="Cómo tocar la canción">
+          <label><input type="radio" name="smode" value="follow" checked>Seguir el tema</label>
+          <label><input type="radio" name="smode" value="mix">Al azar</label>
+        </div>
+        <label id="playBox">Qué seguir <select id="play">
+          <option value="beat">El pulso, como con el pie</option>
+          <option value="low">Graves: bombo, tambora, bajo</option>
+          <option value="high">Agudos: güiro, maracas, platillos</option>
+          <option value="hits">Todo lo que ataca fuerte</option></select>
+          <small id="playHelp"></small></label>
+      </div>
+    </div>
+    <div class="box" id="boxFigs">
+      <div class="cap">Subdivisiones que pueden salir <div class="figs" id="figs"></div></div>
+      <div class="cap">Manos
+        <div class="tabs" role="radiogroup" aria-label="Manos">
+          <label><input type="radio" name="hands" value="single">Simples</label>
+          <label><input type="radio" name="hands" value="double">Dobles</label>
+          <label><input type="radio" name="hands" value="random">Al azar</label>
+        </div>
+        <small id="handsHelp"></small>
+      </div>
+    </div>
+    <div class="box" id="boxFix" hidden>
+        <div class="cap">Si el pulso quedó mal
+          <div class="trio"><button type="button" id="half">La mitad</button><button type="button" id="dbl">El doble</button><button type="button" id="shift">Correr ½</button></div>
+        </div>
+    </div>
+  </fieldset>
+
+  <div class="field" id="tempoBox">
+    <div class="row"><label for="bpm">Tempo</label><output id="bpmOut"></output></div>
+    <input id="bpm" type="range" min="40" max="180" step="1">
+  </div>
+
+  <div class="field">
+    <div class="row"><label for="thr">Micrófono y umbral</label><output id="thrOut"></output></div>
+    <div class="meter" id="meter">
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <input id="thr" type="range" min="-60" max="0" step="1">
+    </div>
+    <small>La barra es tu nivel de entrada. Poné la marca clara por encima del ruido de fondo y por debajo de tus golpes.</small>
+  </div>
+
+  <details id="more"><summary>Retraso y volumen</summary><div class="in">
+  <div class="field">
+    <div class="row"><label for="lat">Compensar retraso</label><output id="latOut"></output></div>
+    <input id="lat" type="range" min="0" max="300" step="5">
+    <button id="auto" type="button" disabled>Ajuste automático: faltan 8 golpes</button>
+  </div>
+
+  <div class="field">
+    <div class="row"><label for="vol">Clic del metrónomo</label><output id="volOut"></output></div>
+    <input id="vol" type="range" min="0" max="100" step="5">
+  </div>
+  <div class="field">
+    <div class="row"><label for="mus">Volumen de la canción</label><output id="musOut"></output></div>
+    <input id="mus" type="range" min="0" max="100" step="5">
+  </div>
+  </div></details>
+
+  <div id="extra">
+    <button type="button" class="soft" id="install" hidden>Instalar Percutidos en este equipo</button>
+    <p id="iosHelp" hidden>Para instalarlo en el iPhone o iPad: en Safari, tocá Compartir y después «Agregar a inicio».</p>
+    <a href="manual.pdf" target="_blank" rel="noopener">Manual de uso (PDF)</a>
+  </div>
+</aside>
+
+<script>
+"use strict";
+/* ───────── Configuración ───────── */
+const COUNT_IN = 4;             // pulsos de preparación
+const PERFECT = 0.060;          // ± segundos para PERFECTO
+const GOOD = 0.130;             // ± segundos para BIEN
+const COOLDOWN = 0.120;         // enfriamiento máximo; se acorta solo si las notas vienen más juntas
+const ONSET_RATIO = 2.5;        // cuánto debe superar el pico al nivel reciente
+const BLOCK = 64;               // muestras por bloque de análisis (~1,3 ms)
+
+// Subdivisiones: n = notas por pulso, peso = con qué frecuencia sale al azar
+const FIGS = [
+  { n: 1, name: "Negras", color: "#ffffff", peso: 3 },
+  { n: 2, name: "Corcheas", color: "#ffe500", peso: 3 },
+  { n: 3, name: "Tresillos", color: "#ff5a00", peso: 2 },
+  { n: 4, name: "Semicorcheas", color: "#1fe04b", peso: 2 },
+  { n: 6, name: "Seisillos", color: "#17b4ff", peso: 1 },
+  { n: 8, name: "Fusas", color: "#dc4dff", peso: 1 },
+];
+
+// Rudimentos. Mayúscula = golpe, minúscula = adorno previo (flam, drag), > = acento, - = silencio
+const RUDIMENTS = [
+  ["Golpes simples", 4, ">RLRL >RLRL"],
+  ["Golpes dobles", 4, "RRLL RRLL"],
+  ["Paradiddle simple", 4, ">RLRR >LRLL"],
+  ["Paradiddle invertido", 4, ">RLLR >LRRL"],
+  ["Paradiddle doble", 3, ">RLRLRR >LRLRLL"],
+  ["Paradiddle triple", 4, ">RLRLRLRR >LRLRLRLL"],
+  ["Paradiddle-diddle", 3, ">RLRRLL"],
+  ["Simple de cuatro", 3, "RLR >L--"],
+  ["Redoble de 5", 4, "RRLL >R--- LLRR >L---"],
+  ["Redoble de 6", 3, ">RLLRR>L"],
+  ["Redoble de 7", 4, "RRLLRR>L-"],
+  ["Redoble de 9", 4, "RRLLRRLL >R--- ---- LLRRLLRR >L--- ----"],
+  ["Flam", 1, "lR rL"],
+  ["Flam accent", 3, "l>RLR r>LRL"],
+  ["Flam tap", 2, "lRR rLL"],
+  ["Tresillo suizo", 3, "lRRL"],
+  ["Drag", 1, "llR rrL"],
+  ["Ratamacue simple", 3, "llRLR >L-- rrLRL >R--"],
+];
+
+const COLORS = { perfect: "#ffd166", good: "#fff0d2", miss: "#ff8c6b" };
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+/* ───────── Ajustes guardados ───────── */
+const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: [1, 2], hands: "single", view: "game" };
+try { Object.assign(settings, JSON.parse(localStorage.getItem("pulso") || "{}")); } catch {}
+function showSettings() {
+  $("thrOut").textContent = settings.thr + " dB";
+  $("latOut").textContent = settings.lat + " ms";
+  $("bpmOut").textContent = settings.bpm + " BPM";
+  $("musOut").textContent = settings.mus + " %";
+  $("volOut").textContent = settings.vol ? settings.vol + " %" : "Silencio";
+}
+for (const k of ["thr", "lat", "vol", "mus", "bpm"]) {
+  $(k).value = settings[k];
+  $(k).addEventListener("input", () => { settings[k] = +$(k).value; saveSettings(); if (k === "mus" && music) music.gain.value = musicGain(); if (k === "bpm") retime(); });
+}
+function saveSettings() {
+  showSettings();
+  try { localStorage.setItem("pulso", JSON.stringify(settings)); } catch {}
+}
+showSettings();
+
+/* ───────── Estado ───────── */
+let state = "idle";             // idle | starting | running
+let ctx = null, stream = null, analyser = null, buf = null;
+let t0 = 0, clock = 0, lastPerf = 0;
+let beats = [], beatAt = 0, nextClick = 0, cursor = 0, bars = 0;   // beats: instante de cada pulso
+let cells = [], playPos = 0;    // cells: qué se toca en cada pulso, para escribirlo; playPos: pulso actual sin la cuenta
+let mode = "random", queue = [], sub = 4, titles = [], pending = [];
+let songGap = 0.3, song = null, songStart = 0, music = null, diffs = [];
+let travel = 2;                 // segundos que tarda una nota en caer
+let notes = [], particles = [], offsets = [];
+let score = 0, combo = 0, maxCombo = 0, tally = { perfect: 0, good: 0, miss: 0 };
+let scanT = 0, slowEnv = 0, lastHit = -1, level = 0;
+let verdict = null, zoneGlow = 0, zoneColor = COLORS.perfect;
+const reading = () => settings.view === "read";
+const goal = () => reading() ? "Golpeá cuando el cursor pase por la nota" : "Golpeá cuando la nota toque la línea";
+
+/* ───────── Iniciar / detener ───────── */
+async function start() {
+  if (state !== "idle") return;
+  if (mode === "song" && !song) return setStatus("Primero elegí una canción.", true);
+  if (mode === "song" && songNotes(songKind()).length < 8) return setStatus("Casi no hay golpes en esa zona del tema. Elegí otra opción en «Qué seguir».", true);
+  if (mode === "rud" && $("rud").value === "custom" && !parse(settings.custom)) return setStatus("Revisá tu combinación: hay algo que no se entiende.", true);
+  state = "starting";
+  $("toggle").disabled = true;
+  setStatus("Esperando el permiso del micrófono…");
+
+  let micError = "";
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+    ctx.resume();
+  } catch {
+    state = "idle"; $("toggle").disabled = false;
+    return setStatus("Este navegador no permite usar Web Audio.", true);
+  }
+  try {
+    if (!navigator.mediaDevices) throw { name: "Insecure" };
+    // Sin filtros del navegador: borran o deforman los golpes secos
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+    // El filtro grave deja pasar el golpe y descarta el clic agudo del metrónomo
+    let node = ctx.createMediaStreamSource(stream);
+    for (const q of [0.54, 1.31]) {
+      const f = ctx.createBiquadFilter();
+      f.type = "lowpass"; f.frequency.value = 2200; f.Q.value = 20 * Math.log10(q);
+      node.connect(f); node = f;
+    }
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 8192;
+    buf = new Float32Array(analyser.fftSize);
+    node.connect(analyser);
+    stream.getAudioTracks()[0].onended = () => stop("Se desconectó el micrófono.");
+  } catch (e) {
+    analyser = null;
+    micError = e.name === "NotAllowedError" ? (window.claude ? "Todavía no hay acceso al micrófono. Si acabás de aceptar, tocá Detener e Iniciar otra vez. En la app de Claude no funciona: abrí la página en Chrome o Safari." : "Permiso de micrófono denegado. Activalo en los ajustes del sitio y volvé a iniciar.")
+      : e.name === "NotFoundError" ? "No se encontró ningún micrófono."
+      : e.name === "Insecure" ? "En el celular el micrófono no funciona si abrís el archivo descargado. Usá la versión web."
+      : "No se pudo abrir el micrófono. Fijate que otra aplicación no lo esté usando.";
+  }
+  try { await ctx.resume(); } catch {}
+
+  notes = []; particles = []; offsets = []; diffs = []; cells = []; playPos = 0;
+  score = combo = maxCombo = bars = 0;
+  tally = { perfect: 0, good: 0, miss: 0 };
+  slowEnv = level = 0; lastHit = -1; verdict = null; zoneGlow = 0;
+  t0 = ctx.currentTime + 0.4;
+  clock = scanT = ctx.currentTime;
+  lastPerf = performance.now();
+  nextClick = beatAt = 0; handRun = []; queue = []; titles = []; pending = []; music = null;
+  prepare();
+  resize();
+
+  state = "running";
+  $("card").hidden = true;
+  $("setup").disabled = true;
+  document.body.classList.add("playing");
+  $("toggle").disabled = false;
+  $("toggle").textContent = "Detener";
+  $("toggle").classList.add("on");
+  $("toggle").blur();             // para que la barra espaciadora no pulse el botón
+  const where = reading() ? "la partitura" : "el carril";
+  setStatus(micError ? `${micError} Mientras tanto, jugá con la barra espaciadora o tocando ${where}.`
+                     : `Escuchando. También sirven la barra espaciadora y tocar ${where}.`, !!micError);
+  updateHud(); updateAuto();
+}
+
+function stop(message, finished) {
+  if (state !== "running") return;
+  state = "idle";
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  ctx.close();
+  ctx = stream = analyser = music = null;
+  level = 0; notes = []; cells = []; particles = []; verdict = null; zoneGlow = 0;
+  $("setup").disabled = false; $("now").textContent = "";
+  document.body.classList.remove("playing");
+  $("toggle").textContent = "Iniciar";
+  $("toggle").classList.remove("on");
+  setStatus(message || (finished ? "Terminó la canción." : "Práctica detenida."), !!message);
+  const total = tally.perfect + tally.good + tally.miss;
+  $("cardTitle").textContent = total ? score.toLocaleString("es") + " puntos" : goal();
+  $("cardText").textContent = total
+    ? `${tally.perfect} perfectos, ${tally.good} bien, ${tally.miss} fallos\nMejor combo: ${maxCombo}${tempoReport()}`
+    : "Tocá Iniciar cuando quieras empezar.";
+  $("card").hidden = false;
+}
+
+function setStatus(text, isError = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", isError);
+}
+
+/* ───────── Metrónomo y patrón infinito ───────── */
+function outputDelay() { return ctx.outputLatency || ctx.baseLatency || 0; }
+
+// Arma la cuenta previa y, si hay canción, todas sus notas
+function prepare() {
+  if (mode === "song") {
+    const k = song.k, p = song.period * k, b0 = song.beats[0] * k;
+    songStart = Math.max(t0, t0 + COUNT_IN * p - b0);
+    beats = [];
+    for (let i = COUNT_IN; i > 0; i--) beats.push(songStart + b0 - i * p);
+    for (const b of song.beats) beats.push(songStart + b * k);
+    pending = songNotes(songKind()).map(n => ({ ...n, beat: n.beat + COUNT_IN, time: n.time + songStart, state: "live" }));
+    for (let b = COUNT_IN; b < beats.length; b++) cells[b] = newCell(1);
+    for (const n of pending) {
+      if (cells[n.beat].n !== n.kind) cells[n.beat] = newCell(n.kind);
+      cells[n.beat].slots[n.slot] = n;
+    }
+    songGap = pending.reduce((m, n) => Math.min(m, n.gap), 0.3);
+    const src = ctx.createBufferSource();
+    music = ctx.createGain(); music.gain.value = musicGain();
+    src.buffer = song.audio; src.connect(music).connect(ctx.destination); src.start(songStart);
+    titles = [{ time: 0, text: song.name + (k === 1 ? "" : ` (a ${songTempo()} BPM)`) }];
+  } else {
+    const p = 60 / settings.bpm;
+    beats = [0, 1, 2, 3].map(i => t0 + i * p);
+    cursor = t0 + COUNT_IN * p;
+  }
+  travel = travelGoal();
+}
+const musicGain = () => Math.pow(settings.mus / 100, 1.6);
+const newCell = n => ({ n, slots: Array(n).fill(null) });
+
+function addBeat() { const p = 60 / settings.bpm, t = cursor; beats.push(t); cursor += p; return [t, p]; }
+function addNote(slot, note) {
+  const beat = beats.length - 1, n = { ...note, beat, slot, state: "live" };
+  notes.push(n); cells[beat].slots[slot] = n;
+}
+
+function extend() {
+  const until = ctx.currentTime + 3;
+  if (mode === "song") {
+    while (pending.length && pending[0].time < until) notes.push(pending.shift());
+    if (ctx.currentTime > songStart + song.audio.duration + 0.6) stop("", true);
+    return;
+  }
+  // Siempre hay escrito, como mínimo, lo que se muestra por adelantado
+  const need = COUNT_IN + (reading() ? (firstLine() + page.rows) * page.per * 4 : Math.floor(playPos) + 10);
+  while (cursor < until || beats.length < need) {
+    if (mode === "random") {
+      const n = nextFig(bars), [t, p] = addBeat();
+      cells[beats.length - 1] = newCell(n);
+      for (let i = 0; i < n; i++) addNote(i, { time: t + i * p / n, gap: p / n, kind: n, hand: nextHand(settings.hands, p / n) });
+      bars++;
+    } else {
+      if (!queue.length) refill(cursor);
+      const [t, p] = addBeat();
+      cells[beats.length - 1] = newCell(sub);
+      for (let i = 0; i < sub; i++) {
+        if (!queue.length) refill(t + i * p / sub);
+        const k = queue.shift();
+        if (k.hand) addNote(i, { time: t + i * p / sub, gap: p / sub, kind: sub, ...k });
+      }
+    }
+  }
+}
+// Al mover el tempo en plena práctica, lo que ya está escrito se reacomoda desde el próximo pulso
+function retime() {
+  if (state !== "running" || mode === "song") return;
+  const k = beats.findIndex((b, i) => i >= nextClick && b > ctx.currentTime + 0.2);
+  if (k < 0) return;
+  const from = beats[k], r = 60 / settings.bpm / ((beats[k + 1] ?? cursor) - from);
+  const move = t => t <= from ? t : from + (t - from) * r;
+  beats = beats.map(move); cursor = move(cursor);
+  for (const n of notes) if (n.time >= from) { n.time = move(n.time); n.gap *= r; }
+  for (const t of titles) t.time = move(t.time);
+}
+// Elige la subdivisión de cada pulso entre las tildadas. Arranca dos compases con la más lenta.
+let lastFig = 0;
+function nextFig(i) {
+  const on = FIGS.filter(f => settings.figs.includes(f.n));
+  if (i < 8) return lastFig = on[0].n;
+  if (i % 2 && Math.random() < 0.4) return lastFig;      // a veces repite, para que se arme una frase
+  let x = Math.random() * on.reduce((a, f) => a + f.peso, 0);
+  for (const f of on) if ((x -= f.peso) < 0) return lastFig = f.n;
+  return lastFig = on[on.length - 1].n;
+}
+// Qué mano toca: simples RLRL, dobles RRLL, o al azar sin repetir de más la misma mano
+let handRun = [];
+function nextHand(how, gap) {
+  const other = h => h === "R" ? "L" : "R", a = handRun[0], b = handRun[1], c = handRun[2];
+  let h;
+  if (!a) h = how === "random" && Math.random() < 0.5 ? "L" : "R";
+  else if (how === "single") h = other(a);
+  else if (how === "double") h = a === b ? other(a) : a;
+  else h = a === b && (gap < 0.2 || b === c) ? other(a) : Math.random() < 0.5 ? "R" : "L";
+  handRun = [h, a, b];
+  return h;
+}
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+// Carga la próxima vuelta del rudimento (en "Sorpresa", dos vueltas de uno nuevo)
+let lastPick = null;
+function refill(time) {
+  const v = $("rud").value;
+  if (v === "surprise") {
+    let c; do c = pick(RUDIMENTS); while (c === lastPick);
+    lastPick = c; sub = c[1];
+    const seq = parse(c[2]), loops = Math.max(2, Math.ceil(8 * sub / seq.length));
+    for (let i = 0; i < loops; i++) queue.push(...seq);
+    titles.push({ time, text: c[0] + ":  " + c[2] });
+  } else {
+    sub = +$("sub").value;
+    const [name, , text] = v === "custom" ? ["Tu combinación", 0, settings.custom] : RUDIMENTS[v];
+    queue.push(...parse(text));
+    if (!titles.length && !$("now").textContent) titles.push({ time: 0, text: name + ":  " + text });
+  }
+}
+
+function parse(text) {
+  let x = text.replace(/[\s|,]/g, "");
+  if (!/[RLDI]/.test(x)) x = x.toUpperCase();        // "rlrr" también vale
+  x = x.replace(/D/g, "R").replace(/I/g, "L").replace(/d/g, "r").replace(/i/g, "l");
+  if (!/^(?:>?[rl]{0,2}>?[RL]|-)+$/.test(x) || !/[RL]/.test(x)) return null;
+  return x.match(/>?[rl]{0,2}>?[RL]|-/g).map(k => k === "-" ? {} :
+    { hand: k.slice(-1), accent: k.includes(">"), grace: k.replace(/[>RL]/g, "").length });
+}
+
+function schedule() {
+  extend();
+  if (state !== "running") return;
+  for (; nextClick < beats.length && beats[nextClick] < ctx.currentTime + 0.15; nextClick++) {
+    const t = beats[nextClick];
+    if (t > ctx.currentTime - 0.02) click(Math.max(t, ctx.currentTime), mode !== "song" && nextClick % 4 === 0);
+  }
+}
+
+// Posición en pulsos (con decimales) para un instante dado
+function beatPosition(t) {
+  if (!beats.length || t < beats[0]) return -1;
+  while (beatAt + 1 < beats.length && beats[beatAt + 1] <= t) beatAt++;
+  const a = beats[beatAt], b = beats[beatAt + 1] ?? a + 0.6;
+  return beatAt + Math.min(0.999, (t - a) / (b - a));
+}
+
+function click(t, accent) {
+  if (!settings.vol) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.frequency.value = accent ? 7200 : 5600;
+  const v = Math.pow(settings.vol / 100, 1.6) * (accent ? 0.7 : 0.45);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(v, t + 0.003);
+  g.gain.setTargetAtTime(0, t + 0.003, 0.010);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t); osc.stop(t + 0.09);
+}
+
+/* ───────── Detección de golpes ─────────
+   Se recorren todas las muestras nuevas en bloques de ~1,3 ms, así el instante
+   del golpe es preciso aunque la pantalla vaya a 60 fps. Hay golpe si el pico
+   supera el umbral Y sobresale con claridad del nivel reciente. */
+function listen() {
+  const now = ctx.currentTime, sr = ctx.sampleRate;
+  analyser.getFloatTimeDomainData(buf);
+  scanT = Math.max(scanT, now - (buf.length - BLOCK) / sr);
+  const thr = Math.pow(10, settings.thr / 20);
+  const k = 1 - Math.exp(-BLOCK / sr / 0.05);
+  let i = Math.max(0, buf.length - Math.round((now - scanT) * sr));
+  let framePeak = 0;
+  for (; i + BLOCK <= buf.length; i += BLOCK, scanT += BLOCK / sr) {
+    let peak = 0;
+    for (let j = i; j < i + BLOCK; j++) { const a = Math.abs(buf[j]); if (a > peak) peak = a; }
+    if (peak > framePeak) framePeak = peak;
+    if (peak > thr && peak > slowEnv * ONSET_RATIO) registerHit(scanT, true);
+    slowEnv += (peak - slowEnv) * k;
+  }
+  level = Math.max(framePeak, level * 0.86);
+}
+
+function registerHit(t, fromMic) {
+  // Con notas muy juntas el enfriamiento baja; si no, se comería golpes buenos
+  let gap = 1;
+  for (const n of notes) if (Math.abs(n.time - t) < 0.5) gap = Math.min(gap, n.gap);
+  if (t - lastHit < clamp(gap * 0.6, 0.035, COOLDOWN)) return;
+  lastHit = t;
+  if (fromMic) flashMeter();
+  judge(t - outputDelay() - (fromMic ? settings.lat / 1000 : 0), fromMic);
+}
+
+let meterTimer = 0;
+function flashMeter() {
+  $("meter").classList.add("hit");
+  clearTimeout(meterTimer);
+  meterTimer = setTimeout(() => $("meter").classList.remove("hit"), 90);
+}
+
+/* ───────── Puntuación ───────── */
+const goodWindow = n => Math.min(GOOD, n.gap * 0.48);
+const multiplier = () => Math.min(4, 1 + Math.floor(combo / 10));
+
+function judge(t, fromMic) {
+  let best = null, near = Infinity;
+  for (const n of notes) {
+    const d = t - n.time;
+    if (Math.abs(d) < Math.abs(near)) near = d;
+    if (n.state === "live" && (!best || Math.abs(d) < Math.abs(t - best.time))) best = n;
+  }
+  if (fromMic && Math.abs(near) < 0.2) {
+    offsets.push(near * 1000);
+    if (offsets.length > 16) offsets.shift();
+    updateAuto();
+  }
+  let diff = best ? t - best.time : Infinity;
+  // En flams y drags lo primero que suena es el adorno, un poco antes del golpe principal
+  if (best && best.grace && diff < 0) diff = Math.min(0, diff + best.grace * 0.035);
+  if (best && Math.abs(diff) <= goodWindow(best)) {
+    diffs.push({ d: diff * 1000, hand: best.hand });
+    const kind = Math.abs(diff) <= Math.min(PERFECT, Math.max(0.022, best.gap * 0.28)) ? "perfect" : "good";
+    best.state = "hit"; best.mark = kind;
+    combo++; maxCombo = Math.max(maxCombo, combo);
+    const pts = (kind === "perfect" ? 100 : 50) * multiplier();
+    score += pts; tally[kind]++;
+    show(kind, "+" + pts + (kind === "good" ? (diff < 0 ? "  temprano" : "  tarde") : ""));
+    if (reading()) { const [x, y] = notePoint(best); burst(INK[kind], kind === "perfect" ? 9 : 5, x, y, 0.45); }
+    else burst(COLORS[kind], kind === "perfect" ? 20 : 9, laneCenter(best), lineY, 1);
+  } else if (t > (beats[3] + beats[4]) / 2) {   // en la cuenta previa no se penaliza
+    miss("sin nota");
+  }
+  updateHud();
+}
+
+function miss(why) { combo = 0; tally.miss++; show("miss", why); updateHud(); }
+
+function show(kind, sub) {
+  verdict = { text: { perfect: "PERFECTO", good: "BIEN", miss: "FALLO" }[kind], sub, color: COLORS[kind], at: performance.now() };
+  zoneGlow = kind === "perfect" ? 1 : kind === "good" ? 0.55 : 0.35;
+  zoneColor = COLORS[kind];
+}
+
+function sweepMissed(vis) {
+  // El golpe del micrófono llega con retraso: se espera ese margen antes de dar la nota por perdida
+  const wait = GOOD + 0.03 + (analyser ? settings.lat / 1000 : 0);
+  for (const n of notes) if (n.state === "live" && vis - n.time > wait - GOOD + goodWindow(n)) { n.state = "missed"; n.mark = "miss"; miss("se pasó"); }
+  notes = notes.filter(n => vis - n.time < 1.2);
+}
+
+function updateHud() {
+  $("score").textContent = score.toLocaleString("es");
+  $("combo").textContent = combo;
+  $("mult").textContent = "×" + multiplier();
+  const last = diffs.slice(-8), m = mean(last.map(x => x.d));
+  $("drift").textContent = last.length < 4 ? "–" : Math.abs(m) < 12 ? "Justo" : (m < 0 ? "Adelantás" : "Atrasás");
+  $("drift").style.color = last.length < 4 ? "" : Math.abs(m) < 12 ? "var(--good)" : "var(--off)";
+}
+const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+function tempoReport() {
+  if (diffs.length < 8) return "";
+  const say = a => { const m = Math.round(mean(a)); return Math.abs(m) < 5 ? "justo" : `${Math.abs(m)} ms ${m < 0 ? "adelantado" : "atrasado"}`; };
+  const all = diffs.map(x => x.d), m = mean(all);
+  let out = `\n\nTempo: ${say(all)}\nIrregularidad: ±${Math.round(Math.sqrt(mean(all.map(x => (x - m) ** 2))))} ms`;
+  for (const [h, name] of [["R", "Derecha"], ["L", "Izquierda"]]) {
+    const a = diffs.filter(x => x.hand === h).map(x => x.d);
+    if (a.length > 3) out += `\n${name}: ${say(a)}`;
+  }
+  return out;
+}
+
+/* ───────── Ajuste automático del retraso ───────── */
+function updateAuto() {
+  const left = 8 - offsets.length;
+  $("auto").disabled = left > 0;
+  if (left > 0) return void ($("auto").textContent = `Ajuste automático: ${left === 1 ? "falta 1 golpe" : `faltan ${left} golpes`}`);
+  const m = Math.round(median(offsets));
+  $("auto").textContent = Math.abs(m) < 8 ? "Bien ajustado" : `Corregir ${Math.abs(m)} ms (llegás ${m > 0 ? "tarde" : "temprano"})`;
+}
+function median(a) { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
+$("auto").addEventListener("click", () => {
+  settings.lat = clamp(Math.round((settings.lat + median(offsets)) / 5) * 5, 0, 300);
+  $("lat").value = settings.lat;
+  offsets = []; saveSettings(); updateAuto(); $("auto").blur();
+});
+
+/* ───────── Dibujo ───────── */
+const cv = $("cv"), g = cv.getContext("2d");
+const FONT = '"Avenir Next","Segoe UI",system-ui,sans-serif';
+let W = 0, H = 0, laneW = 0, laneX = 0, lineY = 0, R = 20, sprites = {};
+const ratio = () => Math.min(devicePixelRatio || 1, 2);
+
+function resize() {
+  const dpr = ratio(), box = cv.getBoundingClientRect();
+  W = box.width; H = box.height;
+  if (!W || !H) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  laneW = Math.min(210, W * 0.6); laneX = (W - laneW) / 2;
+  lineY = H - Math.max(100, H * 0.2);   // deja sitio debajo para el veredicto
+  makeSprites(); makeWood(dpr); makePage();
+}
+const laneCenter = n => W / 2 + (n.hand === "R" ? 1 : -1) * laneW / 4;
+function minGap() {
+  if (mode === "song") return songGap;
+  if (mode === "random") return 60 / settings.bpm / Math.max(...settings.figs);
+  return 60 / settings.bpm / ($("rud").value === "surprise" ? 4 : +$("sub").value);
+}
+// Cuanto más juntas las notas, más rápido caen, para que se lean separadas
+const travelGoal = () => clamp(minGap() * 11, 0.8, 2);
+function makeSprites() {
+  const dpr = ratio();
+  R = clamp(lineY / travelGoal() * minGap() * 0.42, 11, 26);
+  sprites = {};
+  for (const f of FIGS) for (const h of ["R", "L"]) for (const a of ["", ">"]) sprites[f.n + h + a] = makeSprite(f.color, dpr, h, a);
+}
+// Cada ficha se dibuja una sola vez y se reutiliza: mucho más rápido que hacerlo por cuadro
+function makeSprite(color, dpr, letter, accent) {
+  const c = document.createElement("canvas"), s = R * 5;
+  c.width = c.height = Math.ceil(s * dpr);
+  const x = c.getContext("2d"); x.scale(dpr, dpr); x.translate(s / 2, s / 2);
+  x.save(); x.shadowColor = "rgba(20,4,5,.75)"; x.shadowBlur = R * 0.5 * dpr; x.shadowOffsetY = R * 0.18 * dpr;
+  x.fillStyle = "#2a0a0c"; x.beginPath(); x.arc(0, 0, R * 1.08, 0, 7); x.fill(); x.restore();
+  x.fillStyle = color; x.beginPath(); x.arc(0, 0, R, 0, 7); x.fill();
+  if (accent) { x.strokeStyle = "#fff8ea"; x.lineWidth = Math.max(2.5, R * 0.17); x.beginPath(); x.arc(0, 0, R * 1.24, 0, 7); x.stroke(); }
+  x.fillStyle = "#2a0a0c"; x.font = `800 ${R * 1.3}px ${FONT}`;
+  x.textAlign = "center"; x.fillText(letter, 0, R * 0.46);
+  return c;
+}
+
+// Dos listones de madera, uno por mano, con veta y una ranura en el medio
+let wood = null;
+function makeWood(dpr) {
+  wood = document.createElement("canvas");
+  wood.width = Math.ceil(laneW * dpr); wood.height = Math.ceil(H * dpr);
+  const x = wood.getContext("2d"), w = laneW / 2 - 1.5;
+  x.scale(dpr, dpr);
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (const left of [0, laneW / 2 + 1.5]) {
+    x.save(); x.beginPath(); x.rect(left, 0, w, H); x.clip();
+    const base = x.createLinearGradient(0, 0, 0, H);
+    base.addColorStop(0, "#4c3520"); base.addColorStop(0.45, "#69492a"); base.addColorStop(1, "#7f5b34");
+    x.fillStyle = base; x.fillRect(left, 0, w, H);
+    for (let i = 0; i < 46; i++) {
+      const a = left + rnd() * w, bend = (rnd() - 0.5) * 9;
+      x.strokeStyle = rnd() < 0.6 ? `rgba(35,15,5,${0.06 + rnd() * 0.16})` : `rgba(255,214,150,${0.03 + rnd() * 0.08})`;
+      x.lineWidth = 0.5 + rnd() * 1.6;
+      x.beginPath(); x.moveTo(a, 0); x.bezierCurveTo(a + bend, H * 0.3, a - bend, H * 0.7, a + bend * 0.4, H); x.stroke();
+    }
+    x.fillStyle = "rgba(255,226,170,.28)"; x.fillRect(left, 0, 1.5, H);
+    x.fillStyle = "rgba(20,6,3,.45)"; x.fillRect(left + w - 2.5, 0, 2.5, H);
+    x.restore();
+  }
+  x.fillStyle = "#1d0709"; x.fillRect(laneW / 2 - 1.5, 0, 3, H);
+}
+
+function burst(color, count, x, y, force) {
+  if (calm.matches) return;
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2, v = (90 + Math.random() * 230) * force;
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 70 * force, life: 1, color });
+  }
+}
+
+/* ───────── Escritura musical ─────────
+   Cada pulso es una celda con n lugares. Una nota dura hasta la siguiente dentro del
+   pulso, como se escribe en percusión; solo hay silencio cuando el pulso empieza vacío. */
+const INK = { ink: "#2a100c", perfect: "#1d7a3a", good: "#b06400", miss: "#c5281a" };
+const CLEF = new Path2D("M434 -2Q464 103 464 170Q464 223 427 257Q390 291 337 291Q287 291 250 262Q213 232 213 190Q213 160 234 134Q254 107 284 107Q313 107 332 128Q350 150 350 178Q350 240 280 240Q298 268 338 268Q353 268 368 264Q384 259 401 248Q418 237 428 214Q439 190 439 157Q439 136 411 6Q389 12 356 12Q259 12 190 -60Q120 -132 120 -232Q120 -267 132 -303Q143 -339 158 -366Q172 -394 200 -428Q229 -463 248 -484Q268 -504 303 -539Q280 -621 280 -689Q280 -779 313 -840Q346 -900 379 -900Q389 -900 402 -887Q414 -874 426 -851Q438 -828 446 -790Q455 -753 455 -710Q455 -551 342 -447L368 -329Q384 -332 397 -332Q458 -332 500 -282Q542 -233 542 -162Q542 -44 434 -2ZM426 -746Q426 -801 394 -801Q358 -801 333 -748Q308 -695 308 -630Q308 -588 321 -557Q359 -580 392 -640Q426 -699 426 -746ZM498 -128Q498 -183 466 -216Q434 -249 383 -249L428 -23Q498 -52 498 -128ZM407 -17 361 -247Q334 -241 312 -214Q289 -187 289 -158Q289 -143 295 -128Q301 -114 310 -104Q318 -94 327 -86Q336 -78 342 -74Q348 -71 348 -71L340 -66Q307 -75 278 -106Q248 -137 248 -184Q248 -231 278 -270Q307 -310 343 -323L325 -430Q168 -299 168 -177Q168 -104 223 -55Q278 -6 348 -6Q365 -6 407 -17Z");
+const RESTS = [   // negra, corchea, semicorchea
+  "M55 -208Q55 -242 78 -260Q100 -278 130 -278Q150 -278 178 -267L65 -415Q145 -487 145 -544Q145 -589 91 -658H136L264 -502Q181 -404 181 -356Q181 -310 259 -217L243 -194Q203 -217 176 -217Q140 -217 140 -173Q140 -129 179 -84L165 -62Q55 -144 55 -208Z",
+  "M136 -443Q152 -443 175 -466Q198 -490 213 -511H234L138 -166H101L173 -426Q126 -402 97 -402Q68 -402 44 -422Q19 -443 19 -473Q19 -495 35 -514Q51 -532 79 -532Q106 -532 122 -514Q138 -495 138 -473Q138 -458 131 -445Q135 -443 136 -443Z",
+  "M189 -443Q205 -443 229 -467Q253 -491 265 -511H287L138 23H101L173 -237Q126 -213 97 -213Q68 -213 44 -234Q19 -254 19 -284Q19 -306 35 -324Q51 -343 79 -343Q106 -343 122 -324Q138 -306 138 -284Q138 -269 131 -256Q135 -254 136 -254Q155 -254 189 -291L226 -425Q181 -402 149 -402Q121 -402 96 -422Q71 -442 71 -472Q71 -498 88 -514Q106 -531 130 -531Q155 -531 172 -514Q190 -497 190 -472Q190 -457 184 -445Q188 -443 189 -443Z"
+].map(d => new Path2D(d));
+
+// Figuras de un pulso: { at: lugar, beams: 0 negra, 1 corchea, 2 semi, 3 fusa; dot; note o null }
+function figures(cell) {
+  if (cell.ev) return cell.ev;
+  const { n, slots } = cell, unit = { 1: 0, 2: 1, 3: 1, 4: 2, 6: 2, 8: 3 }[n], out = [];
+  const hits = slots.map((x, i) => x ? i : -1).filter(i => i >= 0);
+  if (!hits.length) return cell.ev = [{ at: 0, beams: 0, note: null }];
+  for (let at = 0, left = hits[0]; left > 0;) {
+    const len = left >= 2 ? 2 : 1;
+    out.push({ at, beams: unit - len + 1, note: null }); at += len; left -= len;
+  }
+  hits.forEach((at, i) => {
+    const len = (hits[i + 1] ?? n) - at;
+    out.push(len === n ? { at, beams: 0, note: slots[at] }
+      : { at, beams: Math.max(0, unit - (len >= 4 ? 2 : len >= 2 ? 1 : 0)), dot: len === 3, note: slots[at] });
+  });
+  return cell.ev = out;
+}
+
+/* Dibuja un pulso. En la partitura (staff) y es la línea de arriba del pentagrama, el sol es la
+   mano derecha y el do la izquierda. Al costado del carril, y es la altura de las cabezas. */
+function drawCell(c, cell, X, y, bw, sp, staff, color) {
+  const ev = figures(cell), n = cell.n, step = bw / n, hr = sp * 0.6;
+  const top = staff ? y - sp * 0.6 : y - sp * 3.4, xs = e => X + e.at * step;
+  const headY = hand => staff ? y + (hand === "L" ? 5 : 3) * sp : y;
+  const tint = e => staff && e.note && e.note.mark ? INK[e.note.mark] : color;
+  const head = (x, yy, k) => { c.beginPath(); c.ellipse(x, yy, hr * k, hr * 0.74 * k, -0.35, 0, 7); c.fill(); };
+  const thick = sp * 0.46, drop = sp * 0.72, stemX = x => x + hr * 0.9;
+  c.lineCap = "butt";
+  for (const e of ev) {
+    const x = xs(e);
+    c.fillStyle = c.strokeStyle = tint(e);
+    if (!e.note) {
+      const k = sp / 200; c.save(); c.translate(x - 150 * k, (staff ? y + 2 * sp : y - 1.4 * sp) + 355 * k); c.scale(k, k); c.fill(RESTS[e.beams]); c.restore();
+      continue;
+    }
+    const hy = headY(e.note.hand);
+    if (staff && e.note.hand === "L") { const l = Math.min(hr * 1.65, step * 0.46); c.lineWidth = Math.max(1, sp * 0.13); c.beginPath(); c.moveTo(x - l, hy); c.lineTo(x + l, hy); c.stroke(); }
+    head(x, hy, 1);
+    c.lineWidth = Math.max(1.1, sp * 0.14);
+    c.beginPath(); c.moveTo(stemX(x), hy - hr * 0.2); c.lineTo(stemX(x), e.beams ? top : hy - sp * 3.4); c.stroke();
+    if (e.dot) { c.beginPath(); c.arc(x + hr * 1.9, hy - sp * 0.4, sp * 0.17, 0, 7); c.fill(); }
+    if (e.note.accent) {
+      const ay = top - sp * 0.95, r = sp * 0.55; c.lineWidth = Math.max(1.2, sp * 0.17);
+      c.beginPath(); c.moveTo(x - r, ay - r * 0.62); c.lineTo(x + r, ay); c.lineTo(x - r, ay + r * 0.62); c.stroke();
+    }
+    // Adornos: notitas de la otra mano, tachada si es una (flam) o con barra doble si son dos (drag)
+    const gr = e.note.grace || 0, gy = headY(e.note.hand === "R" ? "L" : "R"), gt = gy - sp * 2.1, gx = [];
+    for (let i = 0; i < gr; i++) {
+      const q = x - sp * (1.35 + (gr - 1 - i) * 0.95); gx.push(q + hr * 0.55);
+      head(q, gy, 0.62); c.lineWidth = Math.max(0.9, sp * 0.1);
+      c.beginPath(); c.moveTo(q + hr * 0.55, gy); c.lineTo(q + hr * 0.55, gt); c.stroke();
+      if (staff && e.note.hand === "R") { c.beginPath(); c.moveTo(q - hr, gy); c.lineTo(q + hr, gy); c.stroke(); }
+    }
+    if (gr === 1) { c.beginPath(); c.moveTo(gx[0], gt); c.quadraticCurveTo(gx[0] + sp * 0.55, gt + sp * 0.4, gx[0] + sp * 0.4, gt + sp * 1.1); c.moveTo(gx[0] - sp * 0.45, gt + sp * 1.15); c.lineTo(gx[0] + sp * 0.55, gt + sp * 0.35); c.stroke(); }
+    if (gr === 2) for (const d of [0, 0.45]) c.fillRect(gx[0], gt + d * sp, gx[1] - gx[0], sp * 0.26);
+    if (staff) {
+      c.font = `700 ${Math.min(sp * 1.6, step * 1.15)}px ${FONT}`; c.textAlign = "center";
+      c.fillText(e.note.hand, x, y + sp * 7.7);
+    }
+  }
+  // Barras que unen las figuras del pulso
+  c.fillStyle = c.strokeStyle = color;
+  const b = ev.filter(e => e.note && e.beams), last = Math.max(0, b.length - 1);
+  for (let l = 1; l <= 3; l++) b.forEach((e, i) => {
+    if (e.beams < l) return;
+    const x = stemX(xs(e)), yy = top + (l - 1) * drop, w = Math.max(0.55, sp * 0.07);
+    if (b.length === 1) {
+      c.lineWidth = Math.max(1.4, sp * 0.24); c.beginPath(); c.moveTo(x, yy);
+      c.bezierCurveTo(x + sp * 0.1, yy + sp * 0.8, x + sp * 1.2, yy + sp, x + sp * 0.75, yy + sp * 2); c.stroke();
+    } else if (i < last && b[i + 1].beams >= l) c.fillRect(x - w, yy, stemX(xs(b[i + 1])) - x + 2 * w, thick);
+    else if (!(i > 0 && b[i - 1].beams >= l)) { const s = Math.min(sp, step * 0.6); c.fillRect(i ? x - s : x - w, yy, s + w, thick); }
+  });
+  if (n % 3 === 0 && ev.length > 1) {
+    const a = xs(ev[0]) - hr, z = xs(ev[ev.length - 1]) + hr * 1.6, m = (a + z) / 2;
+    const ty = top - sp * (ev.some(e => e.note && e.note.accent) ? 1.75 : 0.45);
+    c.font = `italic 700 ${sp * 1.75}px Georgia,"Times New Roman",serif`; c.textAlign = "center"; c.fillText(n, m, ty);
+    if (ev.some(e => !e.note || !e.beams)) {
+      const by = ty - sp * 0.55, gap = sp * 0.85; c.lineWidth = Math.max(1, sp * 0.11);
+      c.beginPath(); c.moveTo(a, by + sp * 0.5); c.lineTo(a, by); c.lineTo(m - gap, by); c.moveTo(m + gap, by); c.lineTo(z, by); c.lineTo(z, by + sp * 0.5); c.stroke();
+    }
+  }
+}
+
+/* ───────── Vista de lectura ─────────
+   Hay varios renglones a la vista. Cuando el cursor termina uno, ese renglón se
+   reemplaza por los compases que siguen: la hoja no se mueve mientras se lee. */
+let page = { per: 2, rows: 2, sp: 10 }, sheet = [];
+function densest() {
+  if (mode === "random" || mode === "song" && songKind() === "mix") return Math.max(...settings.figs);
+  if (mode === "song") return songKind() === "beat" ? 1 : 4;
+  const v = $("rud").value, seq = v === "custom" ? parse(settings.custom) : RUDIMENTS[v] && parse(RUDIMENTS[v][2]);
+  return v === "surprise" ? 4 : +$("sub").value + (seq && seq.some(k => k.grace) ? 1.01 : 0)   // el resto marca que hay adornos;
+}
+function makePage() {
+  const big = W > 700, maxN = densest(), w = Math.min(W - 12, 1120), avail = w - 24, room = H - 72;
+  const fit = avail * 0.94 / (4 * Math.max(maxN * (big ? 20 : 13), big ? 50 : 38));
+  const per = fit >= 4 ? 4 : fit >= 2 ? 2 : 1;       // compases por renglón
+  let sp = big ? 13 : 10;
+  for (let i = 0; i < 4; i++) sp = Math.min(big ? 13 : 10, (avail - 5.7 * sp) / (per * 4) / maxN / 1.35);
+  if (room / (12.4 * sp) < 2) sp = Math.max(4, room / 24.8);
+  const rows = clamp(Math.floor(room / (12.4 * sp)), 2, 4), rowH = Math.min(room / rows, 15 * sp), h = rows * rowH;
+  page = { per, sp, grace: maxN % 1 > 0, rows, rowH, maxN, h, w, x: (W - w) / 2, y: 6 + Math.max(0, (room - h) / 2), dy: (rowH - 12.4 * sp) / 2 + 4 * sp };
+  sheet = [];
+}
+// Primer renglón visible: el que terminó se queda un pulso más, para ver cómo salió
+const firstLine = () => Math.max(0, Math.floor((playPos - 1) / (page.per * 4)));
+function lineBox(line) {
+  const { x, w, sp, per, maxN } = page, start = x + 12 + sp * (line ? 3.5 : 5.7), end = x + w - 12, bw = (end - start) / (per * 4);
+  return { start, end, bw, pad: page.grace ? Math.min(sp * 2.8, bw / (maxN - 1) * 0.7) : clamp(bw / maxN * 0.5, 5, 22) };
+}
+const rowY = line => page.y + (line % page.rows) * page.rowH + page.dy;
+function notePoint(n) {
+  const b = n.beat - COUNT_IN, line = Math.floor(b / (page.per * 4)), l = lineBox(line);
+  return [l.start + l.pad + (b % (page.per * 4) + n.slot / n.kind) * l.bw, rowY(line) + (n.hand === "L" ? 5 : 3) * page.sp];
+}
+function paintLine(line) {
+  const { sp, per, rowH, dy: y } = page, l = lineBox(line), dpr = ratio(), cn = document.createElement("canvas");
+  cn.width = Math.ceil(W * dpr); cn.height = Math.ceil(rowH * dpr);
+  const c = cn.getContext("2d"); c.scale(dpr, dpr);
+  const x0 = page.x + 12;
+  c.fillStyle = "rgba(60,25,15,.62)";
+  for (let i = 0; i < 5; i++) c.fillRect(x0, y + i * sp - 0.5, l.end - x0, 1);
+  c.fillStyle = INK.ink;
+  c.save(); c.translate(x0 - sp * 0.3, y + 3 * sp + 160 * sp / 170); c.scale(sp / 170, sp / 170); c.fill(CLEF); c.restore();
+  if (!line) {
+    c.font = `800 ${sp * 2.75}px Georgia,"Times New Roman",serif`; c.textAlign = "center";
+    c.fillText("4", x0 + sp * 4.2, y + sp * 1.95); c.fillText("4", x0 + sp * 4.2, y + sp * 3.95);
+  }
+  for (let b = 1; b <= per; b++) c.fillRect(l.start + b * 4 * l.bw - 0.75, y, 1.5, 4 * sp);
+  for (let i = 0; i < per * 4; i++) {
+    const cell = cells[COUNT_IN + line * per * 4 + i];
+    if (cell) drawCell(c, cell, l.start + l.pad + i * l.bw, y, l.bw, sp, true, INK.ink);
+  }
+  return cn;
+}
+function drawRead(pulse, beatPos) {
+  const { x, y, w, h, sp, per, rows, rowH } = page, len = per * 4, first = firstLine(), now = Math.floor(playPos / len);
+  g.fillStyle = "rgba(20,4,5,.45)"; g.fillRect(x - 3, y + 1, w + 6, h + 9);
+  g.fillStyle = "#7f5b34"; g.fillRect(x - 5, y - 5, w + 10, h + 10);
+  g.fillStyle = "#f7e9cc"; g.fillRect(x, y, w, h);
+  const running = state === "running", l = lineBox(now), top = rowY(now), beat = Math.floor(playPos) % len;
+  if (running) {
+    g.fillStyle = `rgba(219,150,70,${0.2 + pulse * 0.22})`;
+    g.fillRect(l.start + l.pad + beat * l.bw - Math.min(l.pad, l.bw / 2), top - sp * 1.1, l.bw, sp * 9.3);
+  }
+  for (let line = first; line < first + rows; line++) {
+    const s = line % rows, from = COUNT_IN + line * len;
+    let key = line + ":";
+    for (let i = from; i < from + len; i++) if (cells[i]) { key += cells[i].n; for (const n of cells[i].slots) key += n ? n.mark ? n.mark[0] : "." : "-"; }
+    if (!sheet[s] || sheet[s].key !== key) sheet[s] = { key, line, born: sheet[s] && sheet[s].line === line ? sheet[s].born : performance.now(), img: paintLine(line) };
+    g.globalAlpha = (line < now ? 0.45 : 1) * (calm.matches ? 1 : clamp((performance.now() - sheet[s].born) / 260, 0, 1));
+    g.drawImage(sheet[s].img, 0, y + s * rowH, W, sheet[s].img.height / ratio());
+    g.globalAlpha = 1;
+  }
+  if (!running) return;
+  // Cursor: avanza parejo y la bolita pica en cada pulso
+  const cx = l.start + l.pad + (playPos % len) * l.bw, hop = calm.matches ? 0 : Math.sin(Math.PI * (Math.max(0, beatPos) % 1)) * sp * 1.1;
+  g.fillStyle = "rgba(163,28,34,.8)"; g.fillRect(cx - 1.25, top - sp * 1.5, 2.5, sp * 7.6);
+  g.fillStyle = "#a31c22"; g.beginPath(); g.arc(cx, top - sp * 1.7 - hop, Math.max(4, sp * 0.5), 0, 7); g.fill();
+}
+
+// Color de un pulso: un solo golpe es una negra, aunque el rudimento esté escrito en semicorcheas
+const beatKind = cell => figures(cell).length === 1 ? 1 : cell.n;
+const colorOf = kind => FIGS.find(f => f.n === kind).color;
+
+// En el juego, a la derecha: la fila de figuras. La que se toca está a la altura de la línea
+// y las que siguen hacen cola hacia arriba, en el mismo orden en que bajan las notas.
+function drawQueue(beatPos) {
+  const cw = clamp(laneX - 28, 34, 120), sp = clamp(cw / 11, 4.6, 10), x = laneX + laneW + 18, rh = Math.max(sp * 7.2, 46);
+  const pos = Math.max(COUNT_IN, beatPos), now = Math.floor(pos), t = pos - now;
+  const slide = calm.matches || beatPos < COUNT_IN ? 0 : Math.pow(clamp((t - 0.75) / 0.25, 0, 1), 2);   // baja un lugar al final del pulso
+  for (let i = 0; i < 9; i++) {
+    const cell = cells[now + i], up = i - slide, y = lineY - up * rh - (up > 0 ? Math.min(1, up) * 10 : 0);
+    if (!cell || y < sp * 5) break;
+    const ev = figures(cell), kind = beatKind(cell), color = colorOf(kind), one = ev.length === 1;
+    g.globalAlpha = i === 0 ? (beatPos < COUNT_IN ? 0.7 : 1 - slide) : clamp(0.95 - up * 0.06, 0.55, 1);
+    drawCell(g, cell, x + (one ? cw / 2 : cw / cell.n / 2), y, cw, sp, false, color);
+    if (i) continue;
+    const full = ev.every(e => e.note) && (one || ev.length === cell.n);
+    g.fillStyle = color; g.font = `700 12px ${FONT}`; g.textAlign = "center";
+    if (full) g.fillText(FIGS.find(f => f.n === kind).name, x + cw / 2, lineY + sp * 1.3 + 14, W - laneX - laneW - 14);
+  }
+  g.globalAlpha = 1;
+}
+
+function draw(vis, dt) {
+  g.clearRect(0, 0, W, H);
+  const running = state === "running", read = reading();
+  const beatPos = running ? beatPosition(vis) : 0;
+  playPos = Math.max(0, beatPos - COUNT_IN);
+  const pulse = running && beatPos >= 0 ? Math.pow(1 - beatPos % 1, 3) : 0;
+  const cx = W / 2;
+  if (read) drawRead(pulse, beatPos); else drawLane(vis, running, beatPos, pulse);
+
+  // Chispas
+  for (const p of particles) {
+    p.life -= dt * 2.4; p.vy += 420 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.life > 0) { g.globalAlpha = p.life; g.fillStyle = p.color; g.beginPath(); g.arc(p.x, p.y, 1 + p.life * 2.5, 0, 7); g.fill(); }
+  }
+  particles = particles.filter(p => p.life > 0);
+  g.globalAlpha = 1;
+  g.textAlign = "center";
+
+  // Cuenta previa
+  if (running && beatPos >= 0 && beatPos < COUNT_IN) {
+    g.globalAlpha = 0.35 + pulse * 0.65; g.fillStyle = "#fff1dc";
+    g.font = `800 ${read ? 50 : Math.min(92, H * 0.2)}px ${FONT}`;
+    g.fillText(COUNT_IN - Math.floor(beatPos), cx, read ? H - 14 : H * 0.42);
+    g.globalAlpha = 1;
+  }
+
+  // Veredicto
+  if (verdict) {
+    const age = (performance.now() - verdict.at) / 1000;
+    if (age > 0.7) verdict = null;
+    else {
+      const pop = calm.matches ? 1 : 1 + 0.25 * Math.max(0, 1 - age / 0.12);
+      g.save(); g.globalAlpha = Math.min(1, (0.7 - age) / 0.25);
+      g.translate(cx, read ? H - 30 : lineY + R + 42); g.scale(pop, pop);
+      g.lineJoin = "round"; g.lineWidth = 8; g.strokeStyle = "#2a0a0c"; g.fillStyle = verdict.color;
+      g.font = `800 30px ${FONT}`; g.strokeText(verdict.text, 0, 0); g.fillText(verdict.text, 0, 0);
+      g.font = `600 15px ${FONT}`; g.lineWidth = 6; g.fillStyle = "#fff1dc";
+      g.strokeText(verdict.sub, 0, 22); g.fillText(verdict.sub, 0, 22);
+      g.restore();
+    }
+  }
+}
+
+function drawLane(vis, running, beatPos, pulse) {
+  const cx = W / 2, speed = lineY / travel;
+  // Carril; los bordes laten con el pulso
+  if (wood) g.drawImage(wood, laneX, 0, laneW, H);
+  for (const [x, dir] of [[laneX, -1], [laneX + laneW, 1]]) {
+    const w = 26, halo = g.createLinearGradient(x, 0, x + dir * w, 0);
+    halo.addColorStop(0, `rgba(18,3,4,${0.6 - pulse * 0.25})`); halo.addColorStop(1, "rgba(18,3,4,0)");
+    g.fillStyle = halo; g.fillRect(dir < 0 ? x - w : x, 0, w, H);
+    g.fillStyle = `rgba(255,209,120,${0.15 + pulse * 0.85})`; g.fillRect(x - 1, 0, 2, H);
+  }
+
+  // Líneas de pulso; la primera de cada compás es más fuerte
+  if (running) for (let b = Math.max(0, beatAt - 1); b < beats.length; b++) {
+    const y = lineY - (beats[b] - vis) * speed, strong = mode !== "song" && b % 4 === 0;
+    if (y < 0) break;
+    g.fillStyle = strong ? "rgba(255,236,200,.5)" : "rgba(255,236,200,.2)";
+    g.fillRect(laneX + 2, y - 0.5, laneW - 4, strong ? 2 : 1);
+  }
+
+  // Zona de impacto: la banda muestra el margen de PERFECTO
+  const band = Math.max(PERFECT * speed, 8);
+  g.fillStyle = "rgba(255,241,220,.13)"; g.fillRect(laneX, lineY - band, laneW, band * 2);
+  if (zoneGlow > 0.01) {
+    g.globalAlpha = zoneGlow;
+    const z = g.createLinearGradient(0, lineY - 90, 0, lineY + 40);
+    z.addColorStop(0, zoneColor + "00"); z.addColorStop(0.7, zoneColor + "aa"); z.addColorStop(1, zoneColor + "00");
+    g.fillStyle = z; g.fillRect(laneX, lineY - 90, laneW, 130);
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = zoneGlow > 0.1 ? zoneColor : "#fff1dc"; g.fillRect(laneX - 8, lineY - 1.5, laneW + 16, 3);
+  g.strokeStyle = zoneGlow > 0.1 ? zoneColor : `rgba(255,241,220,${0.7 + pulse * 0.3})`;
+  g.lineWidth = 2.5; g.fillStyle = "rgba(42,10,12,.82)";
+  const live = running && cells[Math.max(COUNT_IN, Math.floor(beatPos))], aim = live && colorOf(beatKind(live));   // los círculos toman el color de la figura
+  for (const x of [cx - laneW / 4, cx + laneW / 4]) {
+    g.beginPath(); g.arc(x, lineY, R + 5 + pulse * 4, 0, 7); g.fill();
+    if (aim) { g.save(); g.globalAlpha = 0.3; g.fillStyle = aim; g.fill(); g.restore(); }
+    g.stroke();
+  }
+
+  // Notas
+  const s = R * 5;
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const n = notes[i], y = lineY - (n.time - vis) * speed;
+    if (n.state === "hit" || y < -s || y > H + s) continue;
+    g.globalAlpha = n.state === "missed" ? 0.22 : 1;
+    const x = laneCenter(n), kind = beatKind(cells[n.beat]);
+    for (let k = 1; k <= (n.grace || 0); k++) {       // adornos: nota chica en la otra mano
+      const q = s * 0.5;
+      g.drawImage(sprites[kind + (n.hand === "R" ? "L" : "R")], 2 * cx - x - q / 2, y + (k - 0.5) * R * 1.15 - q / 2, q, q);
+    }
+    g.drawImage(sprites[kind + n.hand + (n.accent ? ">" : "")], x - s / 2, y - s / 2, s, s);
+  }
+  g.globalAlpha = 1;
+  if (running) drawQueue(beatPos);
+}
+
+/* ───────── Bucle principal ───────── */
+function frame() {
+  requestAnimationFrame(frame);
+  const p = performance.now(), dt = Math.min(0.1, (p - lastPerf) / 1000);
+  lastPerf = p;
+  let vis = 0;
+  if (state === "running") {
+    // El reloj de audio avanza a saltos: se suaviza para que las notas no tiemblen
+    clock += dt;
+    const err = ctx.currentTime - clock;
+    clock += Math.abs(err) > 0.08 ? err : err * 0.08;
+    vis = clock - outputDelay();
+    schedule();
+    if (state === "running") {
+      if (analyser) listen();
+      sweepMissed(vis);
+      travel += (travelGoal() - travel) * Math.min(1, dt * 3);
+      while (titles.length && vis > titles[0].time - 60 / settings.bpm * 1.5) $("now").textContent = titles.shift().text;
+    }
+  }
+  zoneGlow *= Math.exp(-dt * 7);
+  const db = level > 0 ? 20 * Math.log10(level) : -60;
+  $("fill").style.transform = `scaleX(${clamp((db + 60) / 60, 0, 1)})`;
+  if (W && H) draw(vis, dt);
+}
+
+/* ───────── Eventos ───────── */
+$("toggle").addEventListener("click", () => state === "running" ? stop() : start());
+addEventListener("keydown", e => {
+  if (state !== "running") return;
+  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) registerHit(ctx.currentTime, false); }
+  if (e.code === "Escape") stop();
+});
+addEventListener("keyup", e => { if (e.code === "Space" && state === "running") e.preventDefault(); });
+cv.addEventListener("pointerdown", () => { if (state === "running") registerHit(ctx.currentTime, false); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop("El juego se detuvo al cambiar de pestaña."); });
+/* ───────── Qué practicar ───────── */
+$("rud").innerHTML = '<option value="surprise">Sorpresa: van cambiando solos</option><option value="custom">Escribir mi combinación…</option>' +
+  RUDIMENTS.map((x, i) => `<option value="${i}">${x[0]}</option>`).join("");
+$("rud").value = "2";
+$("custom").value = settings.custom;
+function showSetup() {
+  mode = document.querySelector("[name=mode]:checked").value;
+  $("boxRud").hidden = mode !== "rud"; $("boxSong").hidden = mode !== "song"; $("tempoBox").hidden = mode === "song";
+  const mix = songKind() === "mix";
+  $("playBox").hidden = mix;
+  $("boxFigs").hidden = !(mode === "random" || mode === "song" && song && mix);
+  $("boxFix").hidden = !(mode === "song" && song);
+  const v = $("rud").value;
+  $("customBox").hidden = v !== "custom"; $("subBox").hidden = v === "surprise";
+  $("stick").textContent = v === "custom" ? "" : v === "surprise" ? "Dos vueltas o más de cada uno, sin avisar." : RUDIMENTS[v][2];
+  const ok = parse(settings.custom);
+  $("customHelp").textContent = ok ? "R derecha, L izquierda, >R acento, - silencio, lR flam." : "No se entiende. Usá solo R, L, > y -, por ejemplo: >RLRR LRLL";
+  $("customHelp").classList.toggle("bad", !ok);
+  resize();
+}
+const songKind = () => document.querySelector("[name=smode]:checked").value === "mix" ? "mix" : $("play").value;
+$("figs").innerHTML = FIGS.map(f => `<label style="--c:${f.color}"><input type="checkbox" value="${f.n}"><i></i>${f.name}</label>`).join("");
+if (!Array.isArray(settings.figs) || !FIGS.some(f => settings.figs.includes(f.n))) settings.figs = [1, 2];
+document.querySelectorAll("#figs input").forEach(x => {
+  x.checked = settings.figs.includes(+x.value);
+  x.addEventListener("change", () => {
+    const on = [...document.querySelectorAll("#figs input:checked")].map(y => +y.value);
+    if (!on.length) return void (x.checked = true);       // siempre queda al menos una
+    settings.figs = on; saveSettings(); resize();
+  });
+});
+const HANDS_HELP = { single: "Una y una: R L R L.", double: "Dos y dos: R R L L.", random: "Cambia todo el tiempo, sin más de tres seguidas con la misma mano (dos si van rápido)." };
+if (!HANDS_HELP[settings.hands]) settings.hands = "single";
+document.querySelectorAll("[name=hands]").forEach(x => {
+  x.checked = x.value === settings.hands;
+  x.addEventListener("change", () => { settings.hands = x.value; saveSettings(); $("handsHelp").textContent = HANDS_HELP[x.value]; });
+});
+$("handsHelp").textContent = HANDS_HELP[settings.hands];
+document.querySelectorAll("[name=vista]").forEach(x => {
+  x.checked = (x.value === "read") === reading();
+  x.addEventListener("change", () => { settings.view = x.value; saveSettings(); playInfo(); if (!score) $("cardTitle").textContent = goal(); });
+});
+$("cardTitle").textContent = goal();
+document.querySelectorAll("[name=smode]").forEach(x => x.addEventListener("change", showSetup));
+document.querySelectorAll("[name=mode]").forEach(x => x.addEventListener("change", showSetup));
+$("rud").addEventListener("change", () => { const x = RUDIMENTS[$("rud").value]; $("sub").value = x ? x[1] : 4; showSetup(); });
+$("sub").value = "4"; $("sub").addEventListener("change", showSetup);
+$("custom").addEventListener("input", () => { settings.custom = $("custom").value; saveSettings(); showSetup(); });
+$("bpm").addEventListener("change", () => { makeSprites(); $("bpm").blur(); });
+$("more").open = innerWidth > 800;
+
+/* ───────── Canciones ───────── */
+$("file").addEventListener("change", async () => {
+  const f = $("file").files[0];
+  if (!f) return;
+  const job = ++songJob;
+  song = null; $("songOpts").hidden = true; showSetup(); $("songInfo").classList.remove("bad");
+  $("fileName").textContent = f.name; $("songInfo").textContent = "Buscando el pulso…";
+  $("toggle").disabled = true;
+  try {
+    const dec = new OfflineAudioContext(1, 1, 44100);
+    const buffer = await dec.decodeAudioData(await f.arrayBuffer());
+    const found = await analyze(buffer);
+    if (job !== songJob) return;
+    song = { ...found, buffer, audio: buffer, k: 1, name: f.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ") };
+    $("songOpts").hidden = false; songInfo(); showSetup();
+  } catch (e) {
+    if (job !== songJob) return;
+    $("songInfo").classList.add("bad");
+    $("songInfo").textContent = e.message === "sin pulso" ? "No encontré un pulso claro en este archivo. Probá con otro tema." : "No se pudo leer este archivo. Probá con un MP3 o WAV.";
+  }
+  $("toggle").disabled = false; $("file").value = "";
+});
+function songInfo() {
+  song.period = median(song.beats.slice(1).map((b, i) => b - song.beats[i]));
+  const d = Math.round(song.audio.duration);
+  $("songInfo").classList.remove("bad");
+  $("songInfo").textContent = `Pulso detectado: ${Math.round(60 / song.period)} BPM. Dura ${Math.floor(d / 60)}:${String(d % 60).padStart(2, "0")}. Usá auriculares con cable.`;
+  $("dbl").disabled = song.period < 0.4; $("half").disabled = song.period > 1.1;
+  showTempo(); playInfo();
+}
+/* ───────── Tempo de la canción ─────────
+   song.k es cuánto dura el tema respecto del original: 1 igual, 1,25 un 25 % más largo. */
+let songJob = 0;
+const songTempo = () => Math.round(60 / song.period / song.k);
+function showTempo() {
+  const own = Math.round(60 / song.period), bpm = songTempo(), s = $("songBpm");
+  s.min = Math.ceil(own * 0.5); s.max = Math.floor(own * 1.5); s.value = bpm;
+  tempoText(bpm); $("songReset").disabled = song.k === 1;
+}
+function tempoText(bpm) {
+  const own = Math.round(60 / song.period), d = Math.round((bpm / own - 1) * 100);
+  $("songBpmOut").textContent = bpm === own ? `${bpm} BPM, original` : `${bpm} BPM (${d > 0 ? "+" : "−"}${Math.abs(d)} %)`;
+}
+async function setTempo(bpm) {
+  const own = 60 / song.period, k = bpm === Math.round(own) ? 1 : own / bpm, job = ++songJob, it = song;
+  const done = () => { if (job === songJob) { $("toggle").disabled = false; songInfo(); } };
+  if (k === 1) { it.audio = it.buffer; it.k = 1; return done(); }
+  if (Math.abs(k - it.k) < 1e-6) return done();
+  $("toggle").disabled = true; $("songReset").disabled = false; $("songInfo").classList.remove("bad");
+  try {
+    if (it.k !== 1) { it.audio = it.buffer; it.k = 1; }        // libera la versión anterior antes de armar otra
+    const audio = await stretch(it.buffer, k, attacks(it.env), f => {
+      if (job === songJob) $("songInfo").textContent = `Llevando la canción a ${bpm} BPM… ${Math.round(f * 100)} %`;
+      return job === songJob;
+    });
+    if (!audio || job !== songJob) return;
+    it.audio = audio; it.k = k; done();
+  } catch {
+    if (job !== songJob) return;
+    done(); $("songInfo").classList.add("bad");
+    $("songInfo").textContent = "No alcanzó la memoria para cambiar el tempo de este tema. Quedó en el original.";
+  }
+}
+$("songBpm").addEventListener("input", () => tempoText(+$("songBpm").value));
+$("songBpm").addEventListener("change", () => setTempo(+$("songBpm").value));
+$("songReset").addEventListener("click", () => setTempo(Math.round(60 / song.period)));
+
+// Instantes (en segundos) donde arranca un golpe o una nota clara
+function attacks(env) {
+  const out = [];
+  for (let i = 2; i < env.length - 2; i++) {
+    if (env[i] < 1 || env[i] < env[i - 1] || env[i] <= env[i + 1] || env[i] < env[i - 2] || env[i] < env[i + 2]) continue;
+    if (out.length && i * 0.01 - out[out.length - 1] < 0.07) { if (env[i] > env[Math.round(out[out.length - 1] * 100)]) out[out.length - 1] = i * 0.01; }
+    else out.push(i * 0.01);
+  }
+  return out;
+}
+
+/* Cambia la duración sin cambiar el tono (WSOLA). Se arma el tema con pedacitos solapados
+   que se buscan para que empalmen. Alrededor de cada ataque se copia el sonido tal cual,
+   así los golpes no se duplican ni se ablandan: solo se estira lo que hay entre ellos. */
+async function stretch(buffer, k, hits, progress) {
+  const N = 2048, H = N / 2, T = 512, D = 8, sr = buffer.sampleRate, L = buffer.length, chans = buffer.numberOfChannels;
+  const X = [], len = Math.ceil(L * k), res = new AudioBuffer({ numberOfChannels: chans, length: len, sampleRate: sr }), Y = [];
+  for (let c = 0; c < chans; c++) { X.push(buffer.getChannelData(c)); Y.push(res.getChannelData(c)); }
+  // Copia mono y achicada para buscar rápido el empalme
+  const small = new Float32Array(Math.floor(L / D));
+  for (const x of X) for (let i = 0; i < small.length; i++) { let v = 0; for (let j = i * D, e = j + D; j < e; j++) v += x[j]; small[i] += v; }
+  // Mapa de tiempo: puntos (salida, entrada). Los tramos impares son los ataques, que van 1 a 1
+  const px = [0], py = [0], q = 0.3 * Math.min(1, k);
+  hits.forEach((h, i) => {
+    const t = h * sr, a = Math.min(0.03 * sr, q * (t - (hits[i - 1] ?? 0) * sr)), b = Math.min(0.045 * sr, q * ((hits[i + 1] ?? L / sr) * sr - t));
+    if (a <= 0 || b <= 0) return;
+    px.push(t * k - a, t * k + b); py.push(t - a, t + b);
+  });
+  px.push(L * k); py.push(L);
+  const win = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+  const M = H / D, last = small.length - M - 1;
+  let seg = 0, prev = -H, pause = performance.now();
+  for (let o = 0; o < len + H; o += H) {
+    while (seg + 2 < px.length && px[seg + 1] <= o) seg++;
+    const goal = Math.round(py[seg] + (o - px[seg]) * (py[seg + 1] - py[seg]) / (px[seg + 1] - px[seg])) - H, next = prev + H;
+    const slack = seg % 2 ? 96 : T;                                  // en los ataques, 2 ms de margen como mucho
+    let s = goal;
+    if (Math.abs(next - goal) <= slack) s = next;       // sigue de largo: no hace falta empalmar
+    else if (next >= 0 && next / D < last) {
+      const ref = Math.round(next / D), mid = Math.round(goal / D), R = slack / D - (seg % 2);
+      let best = -Infinity;
+      for (let c = Math.max(0, mid - R); c <= Math.min(last, mid + R); c++) {
+        let xy = 0, yy = 1e-9;
+        for (let i = 0; i < M; i++) { const v = small[c + i]; xy += small[ref + i] * v; yy += v * v; }
+        const m = xy / Math.sqrt(yy); if (m > best) { best = m; s = c * D; }
+      }
+      const x = X[0], base = s; best = -Infinity;
+      for (let c = Math.max(0, base - D); c <= base + D && c + H < L; c++) {
+        let xy = 0, yy = 1e-9;
+        for (let i = 0; i < H; i += 3) { const v = x[c + i]; xy += x[next + i] * v; yy += v * v; }
+        const m = xy / Math.sqrt(yy); if (m > best) { best = m; s = c; }
+      }
+    }
+    const i0 = Math.max(0, -s, H - o), i1 = Math.min(N, L - s, len + H - o);
+    for (let c = 0; c < chans; c++) { const x = X[c], y = Y[c], w = o - H; for (let i = i0; i < i1; i++) y[w + i] += x[s + i] * win[i]; }
+    prev = s;
+    if (performance.now() - pause > 40) {                            // no congelar la pantalla
+      if (!progress(o / len)) return null;
+      await new Promise(r => setTimeout(r)); pause = performance.now();
+    }
+  }
+  return res;
+}
+
+const PLAY_HELP = {
+  beat: "Una nota por pulso. No sigue a ningún instrumento.",
+  low: "Marca los golpes de la zona grave. Si el bajo ataca fuerte, también entra.",
+  high: "Marca los golpes de la zona aguda. Puede colarse algo de voz o de vientos.",
+  hits: "Marca los ataques más fuertes de cualquier instrumento, voz incluida."
+};
+function playInfo() {
+  if (!song) return;
+  const k = $("play").value;
+  $("playHelp").textContent = `${PLAY_HELP[k]} Son ${songNotes(k).length} notas.` + (k === "beat" || reading() ? "" : " El color te dice la subdivisión: blanco negras, amarillo corcheas, verde semicorcheas.") + " Las manos salen al azar.";
+}
+$("play").addEventListener("change", () => { playInfo(); resize(); });
+const mids = b => b.slice(1).map((x, i) => (x + b[i]) / 2);
+$("dbl").onclick = () => { song.beats = song.beats.concat(mids(song.beats)).sort((a, b) => a - b); songInfo(); };
+$("half").onclick = () => { song.beats = song.beats.filter((_, i) => i % 2 === 0); songInfo(); };
+$("shift").onclick = () => { song.beats = mids(song.beats); songInfo(); };
+
+function songNotes(kind) {
+  const B = song.beats, out = [];
+  const at = t => { const c = Math.round(t / 0.01); let m = 0; for (let i = c - 4; i <= c + 4; i++) m = Math.max(m, song.env[i] || 0); return m; };
+  const bands = { low: bandSlots(song.low), high: bandSlots(song.high) };
+  const power = B.map(at);
+  for (let i = 0; i < B.length - 1; i++) {
+    const p = B[i + 1] - B[i];
+    const near = power.slice(Math.max(0, i - 8), i + 9).sort((a, b) => a - b), ref = near[Math.floor(near.length * 0.75)] || 1;
+    const n = kind === "mix" ? nextFig(i) : 0;
+    const slots = n ? Array.from({ length: n }, (_, j) => j / n) : kind === "beat" ? [0]
+      : bands[kind] ? bands[kind][i]
+      : [0, 0.25, 0.5, 0.75].filter(s => at(B[i] + s * p) > ref * (s === 0 ? 0.3 : s === 0.5 ? 0.45 : 0.7) && (s % 0.5 === 0 || p > 0.44));
+    const fig = n || (slots.some(s => s % 0.5) ? 4 : slots.includes(0.5) ? 2 : 1);
+    for (const s of slots) out.push({ time: B[i] + s * p, kind: fig, beat: i, slot: Math.round(s * fig) });
+  }
+  for (const n of out) n.time *= song.k;      // se analiza al tempo original y se toca al elegido
+  out.forEach((n, i) => n.gap = Math.min(0.6, n.time - (out[i - 1]?.time ?? -9), (out[i + 1]?.time ?? 1e9) - n.time));
+  handRun = [];
+  for (const n of out) n.hand = nextHand(kind === "mix" ? settings.hands : "random", n.gap);
+  return out;
+}
+
+// Para cada pulso, qué semicorcheas tienen un golpe claro en esa zona de frecuencias
+function bandSlots(env) {
+  const B = song.beats, S = [0, 0.25, 0.5, 0.75], v = [];
+  for (let i = 0; i < B.length - 1; i++) for (const s of S) {
+    const c = Math.round((B[i] + s * (B[i + 1] - B[i])) / 0.01);
+    let m = 0; for (let j = c - 4; j <= c + 4; j++) m = Math.max(m, env[j] || 0);
+    v.push(m);
+  }
+  const top = a => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.88)] || 0, all = top(v);
+  return B.slice(1).map((b, i) => {
+    const need = Math.max(top(v.slice(Math.max(0, i * 4 - 32), i * 4 + 36)) * 0.5, all * 0.3, 0.01);
+    return S.filter((s, j) => v[i * 4 + j] > need && (s % 0.5 === 0 || b - B[i] > 0.44));
+  });
+}
+
+/* Detección de pulso: 1) cuánta energía nueva aparece cada 10 ms, 2) qué período se
+   repite más, 3) programación dinámica para seguir el pulso aunque el tema no use claqueta. */
+async function analyze(buffer) {
+  const N = 1024, HOP = 441, len = buffer.length, x = new Float32Array(len);
+  for (let c = 0; c < buffer.numberOfChannels; c++) { const d = buffer.getChannelData(c); for (let i = 0; i < len; i++) x[i] += d[i]; }
+  let top = 0; for (const v of x) if (Math.abs(v) > top) top = Math.abs(v);
+  const F = Math.floor((len - N) / HOP);
+  if (F < 400 || top < 1e-4) throw Error("sin pulso");
+  const win = Float32Array.from({ length: N }, (_, i) => (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)) / top);
+  const re = new Float32Array(N), im = new Float32Array(N), prev = new Float32Array(400);
+  const flux = new Float32Array(F + 1), loud = new Float32Array(F + 1);
+  const low = new Float32Array(F + 1), high = new Float32Array(F + 1);   // graves < 170 Hz, agudos > 5 kHz
+  for (let f = 0; f < F; f++) {
+    if (f % 1500 === 0) await new Promise(r => setTimeout(r));    // no congelar la pantalla
+    let e = 0, sum = 0, lo = 0, hi = 0;
+    for (let i = 0; i < N; i++) { re[i] = x[f * HOP + i] * win[i]; im[i] = 0; e += re[i] * re[i]; }
+    fft(re, im);
+    for (let b = 1; b < 400; b++) {
+      const m = Math.log1p(4 * Math.hypot(re[b], im[b]));
+      if (m > prev[b]) { const d = m - prev[b]; sum += d; if (b < 5) lo += d; else if (b > 115) hi += d; }
+      prev[b] = m;
+    }
+    // El centro de la ventana cae 512 muestras (~1 cuadro) después de su inicio
+    flux[f + 1] = f ? sum : 0; low[f + 1] = f ? lo : 0; high[f + 1] = f ? hi : 0; loud[f + 1] = Math.sqrt(e / N);
+  }
+  // Quitar el nivel medio local y normalizar
+  const env = new Float32Array(F + 1);
+  let acc = 0; const cum = new Float64Array(F + 2);
+  for (let i = 0; i <= F; i++) cum[i + 1] = acc += flux[i];
+  let sq = 0;
+  for (let i = 0; i <= F; i++) {
+    const a = Math.max(0, i - 40), b = Math.min(F + 1, i + 41);
+    env[i] = Math.max(0, flux[i] - (cum[b] - cum[a]) / (b - a)); sq += env[i] ** 2;
+  }
+  const sd = Math.sqrt(sq / F); if (!sd) throw Error("sin pulso");
+  for (let i = 0; i <= F; i++) env[i] /= sd;
+  const soft = env.map((v, i) => 0.25 * (env[i - 1] || 0) + 0.5 * v + 0.25 * (env[i + 1] || 0));
+
+  // Período más repetido, con preferencia suave por tempos cercanos a 110 BPM
+  const ac = new Float32Array(620);
+  for (let l = 20; l < 620 && l < F; l++) { let v = 0; for (let i = l; i <= F; i++) v += soft[i] * soft[i - l]; ac[l] = v / (F - l); }
+  const pk = l => Math.max(ac[Math.floor(l)] || 0, ac[Math.ceil(l)] || 0);
+  let P = 55, bestS = -1;
+  for (let l = 30; l <= 150; l += 0.25) {
+    const v = (pk(l) + 0.7 * pk(2 * l) + 0.6 * pk(4 * l)) * Math.exp(-0.5 * (Math.log2(l / 55) / 0.8) ** 2);
+    if (v > bestS) { bestS = v; P = l; }
+  }
+
+  const sc = new Float32Array(F + 1), from = new Int32Array(F + 1).fill(-1);
+  for (let i = 0; i <= F; i++) {
+    let b = 0, w = -1;
+    for (let j = Math.max(0, Math.ceil(i - 2 * P)); j <= i - P / 2; j++) {
+      const v = sc[j] - 100 * Math.log((i - j) / P) ** 2;
+      if (v > b) { b = v; w = j; }
+    }
+    sc[i] = soft[i] + b; from[i] = w;
+  }
+  let end = F; for (let i = Math.max(0, Math.floor(F - P)); i <= F; i++) if (sc[i] > sc[end]) end = i;
+  const raw = []; for (let i = end; i >= 0; i = from[i]) raw.push(i);
+  raw.reverse();
+
+  // Recortar silencios de las puntas
+  const ref = [...loud].sort((a, b) => a - b)[Math.floor(F * 0.9)] * 0.06;
+  const alive = i => { for (let j = i; j < i + P / 2 && j <= F; j++) if (loud[j] > ref) return true; return false; };
+  while (raw.length && !alive(raw[0])) raw.shift();
+  while (raw.length && !alive(raw[raw.length - 1])) raw.pop();
+  if (raw.length < 8) throw Error("sin pulso");
+
+  // Suavizar con una recta local: la grilla de 10 ms sola haría temblar el pulso
+  const beats = raw.map((_, i) => {
+    const a = Math.max(0, i - 3), b = Math.min(raw.length - 1, i + 3), n = b - a + 1, mx = (a + b) / 2;
+    let my = 0, up = 0, dn = 0;
+    for (let j = a; j <= b; j++) my += raw[j] / n;
+    for (let j = a; j <= b; j++) { up += (j - mx) * (raw[j] - my); dn += (j - mx) ** 2; }
+    return Math.max(0, (my + up / dn * (i - mx)) * 0.01 + ONSET_SHIFT);
+  });
+  return { beats, env, low, high };
+}
+const ONSET_SHIFT = 0;
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let L = 2; L <= n; L <<= 1) {
+    const h = L >> 1, st = n / L;
+    for (let k = 0; k < h; k++) {
+      const c = COS[k * st], s = SIN[k * st];
+      for (let i = k; i < n; i += L) {
+        const q = i + h, a = re[q] * c - im[q] * s, b = re[q] * s + im[q] * c;
+        re[q] = re[i] - a; im[q] = im[i] - b; re[i] += a; im[i] += b;
+      }
+    }
+  }
+}
+const COS = Float64Array.from({ length: 512 }, (_, i) => Math.cos(2 * Math.PI * i / 1024));
+const SIN = Float64Array.from({ length: 512 }, (_, i) => -Math.sin(2 * Math.PI * i / 1024));
+
+/* ───────── Instalación y uso sin conexión ───────── */
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+let installer = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installer = e; $("install").hidden = false; });
+addEventListener("appinstalled", () => { $("install").hidden = true; });
+$("install").addEventListener("click", async () => {
+  if (!installer) return;
+  installer.prompt(); await installer.userChoice; installer = null; $("install").hidden = true;
+});
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+$("iosHelp").hidden = !apple || navigator.standalone === true;
+
+showSetup();
+new ResizeObserver(resize).observe(cv);
+resize();
+frame();
+</script>
+</body>
+</html>

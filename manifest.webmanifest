@@ -1,0 +1,35 @@
+{
+  "name": "Percutidos",
+  "short_name": "Percutidos",
+  "description": "Practicá ritmo, rudimentos y lectura musical con palillos y un pad.",
+  "lang": "es-AR",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#5a171b",
+  "theme_color": "#5a171b",
+  "categories": [
+    "music",
+    "education",
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "icono-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icono-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icono-recortable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
