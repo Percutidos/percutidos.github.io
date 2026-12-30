@@ -111,7 +111,11 @@
   .box > label, .box .cap { font-weight: 600; display: grid; gap: 5px; }
   select, input[type=text] { font: inherit; font-size: 16px; width: 100%; min-height: 44px; padding: 8px 10px; color: var(--text); background: var(--well); border: 1px solid var(--edge); border-radius: 10px; }
   .tabs.two { grid-template-columns: 1fr 1fr; }
-  .tabs.four { grid-template-columns: repeat(4, 1fr); }
+  .tabs.tight { grid-template-columns: 1fr 1fr 1.35fr; }
+  .tabs.tight label { font-size: 13px; padding: 9px 0; }
+  .own { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: end; }
+  .own label, #groupBox { display: grid; gap: 4px; font-size: 13px; }
+  .own b { font-size: 24px; line-height: 44px; color: var(--dim); }
   .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .figs label { position: relative; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--dim); font-size: 14px; font-weight: 600; cursor: pointer; }
   .figs input { position: absolute; opacity: 0; }
@@ -211,11 +215,17 @@
     </div>
     <div class="box" id="boxMeter">
       <div class="cap">Compás
-        <div class="tabs two" role="radiogroup" aria-label="Tipo de compás">
+        <div class="tabs tight" role="radiogroup" aria-label="Tipo de compás">
           <label><input type="radio" name="family" value="bin">Binario</label>
           <label><input type="radio" name="family" value="ter">Ternario</label>
+          <label><input type="radio" name="family" value="own">Personalizado</label>
         </div>
-        <div class="tabs four" id="meters" role="radiogroup" aria-label="Compás"></div>
+        <div class="tabs" id="meters" role="radiogroup" aria-label="Compás"></div>
+        <div class="own" id="own" hidden>
+          <label>Numerador<select id="num"></select></label><b>/</b>
+          <label>Denominador<select id="den"></select></label>
+        </div>
+        <label id="groupBox" hidden>Cómo se agrupa<select id="group"></select></label>
         <small id="meterHelp"></small>
       </div>
     </div>
@@ -249,7 +259,7 @@
       </div>
     </div>
     <div class="box" id="boxFigs">
-      <div class="cap">Subdivisiones que pueden salir <div class="figs" id="figs"></div></div>
+      <div class="cap">Subdivisiones que pueden salir <div class="box" id="figs"></div></div>
     </div>
     <div class="box" id="boxLevel">
       <div class="cap">Dificultad
@@ -338,21 +348,27 @@
 // Lo que depende del compás; lo carga setMeter
 let COUNT_IN = 4;               // pulsos de preparación
 let BAR = 4;                    // pulsos por compás
-let GRID = 4;                   // lugares por pulso al seguir una canción
-let FAM, FIGS, COMBOS, RUDIMENTS, RUD_SHAPES;
+let FAMS = [], LEN = [], CUM = [], BARLEN = 4;   // de cada pulso del compás: familia, duración y dónde empieza
+let METER, MIX = false, TER = false;             // MIX: pulsos desiguales, como en 7/8. TER: todos ternarios
+let RUDIMENTS;
 const PERFECT = 0.060;          // ± segundos para PERFECTO
 const GOOD = 0.130;             // ± segundos para BIEN
 const COOLDOWN = 0.120;         // enfriamiento máximo; se acorta solo si las notas vienen más juntas
 const ONSET_RATIO = 2.5;        // cuánto debe superar el pico al nivel reciente
 const BLOCK = 64;               // muestras por bloque de análisis (~1,3 ms)
 
-/* Compases. El pulso es la negra; en 2/8, la corchea; en los ternarios, la negra con punto,
-   que se parte en tres corcheas. */
+/* Compases. Con denominador 4, el pulso es la negra. Con 8 o 16, las corcheas (o semis) se
+   agrupan de a dos o de a tres, y cada grupo es un pulso. */
 const METERS = {
-  "2/4": { fam: "bin", bar: 2 }, "3/4": { fam: "bin", bar: 3 }, "4/4": { fam: "bin", bar: 4 }, "2/8": { fam: "oct", bar: 2 },
-  "3/8": { fam: "ter", bar: 1 }, "6/8": { fam: "ter", bar: 2 }, "9/8": { fam: "ter", bar: 3 }, "12/8": { fam: "ter", bar: 4 },
+  bin: { "2/4": [2, 4], "3/4": [3, 4], "4/4": [4, 4] },
+  ter: { "3/8": [3, 8, "3"], "6/8": [6, 8, "3+3"], "9/8": [9, 8, "3+3+3"] },
 };
-const familyOf = m => METERS[m].fam === "ter" ? "ter" : "bin";
+// Todas las maneras de juntar n de a dos y de a tres; primero las de menos grupos
+function groupings(n) {
+  const out = [], go = (left, g) => { if (!left) out.push(g); for (const k of [2, 3]) if (left >= k) go(left - k, [...g, k]); };
+  go(n, []);
+  return out.sort((a, b) => a.length - b.length).map(g => g.join("+"));
+}
 
 // Figuras: n = lugares en que se parte el pulso, peso = con qué frecuencia sale al azar.
 // Las que traen shape son un dibujo fijo (x = golpe) y no se combinan. El color depende de n.
@@ -372,6 +388,15 @@ const FIGS_OCT = [
   { id: "4", n: 4, name: "Fusas", color: "#dc4dff", peso: 2 },
   { id: "4p", n: 4, shape: "x--x", name: "Semi con punto y fusa", color: "#dc4dff", peso: 2 },
   { id: "6", n: 6, name: "Seisillos de fusas", color: "#17b4ff", peso: 1 },
+];
+const FIGS_SEX = [
+  { id: "1", n: 1, name: "Corcheas con punto", color: "#ffe500", peso: 3 },
+  { id: "2", n: 2, name: "Semis con punto", color: "#ff5a00", peso: 1 },
+  { id: "3p", n: 3, shape: "x-x", name: "Corchea y semi", color: "#1fe04b", peso: 3 },
+  { id: "3", n: 3, name: "Semicorcheas", color: "#1fe04b", peso: 3 },
+  { id: "6p", n: 6, shape: "x--xx-", name: "Semi con punto, fusa y semi", color: "#dc4dff", peso: 2 },
+  { id: "4", n: 4, name: "Fusas con punto", color: "#17b4ff", peso: 1 },
+  { id: "6", n: 6, name: "Fusas", color: "#dc4dff", peso: 2 },
 ];
 const FIGS_TER = [
   { id: "1", n: 1, name: "Negras con punto", color: "#ffffff", peso: 3 },
@@ -445,6 +470,8 @@ const RUD_TER = RUD_BIN.map(([name, , text, lv]) => [name, ...({
   "Drag": [1, text, 3],
   "Ratamacue simple": [3, text, 3],
 })[name]]);
+// Con pulsos desiguales la figura es pareja: 1 = una nota por pulso, 2 = corcheas, 4 = semicorcheas
+const RUD_MIX = RUD_BIN.map(([name, n, text, lv]) => [name, n === 3 ? 2 : n, text, lv]);
 // Ritmos con los que se combina un rudimento en Medio y Difícil, según su figura
 const SHAPES_BIN = {
   mid: { 1: ["x", "xx"], 2: ["xx", "x-xx", "xxx-"], 3: ["xxx", ...COMBOS_BIN[3].mid], 4: ["xxxx", ...COMBOS_BIN[4].mid] },
@@ -459,25 +486,40 @@ const SHAPES_TER = {
    rest es de a cuántos lugares se agrupan los silencios que abren un pulso. */
 const straight = u => Object.fromEntries([[1, u], [2, u - 1], [3, u - 1, 1], [4, u - 2], [6, u - 2, 1], [8, u - 3]].filter(x => x[1] >= 0).map(([l, b, d]) => [l, [b, !!d]]));
 const binary = k => ({ 1: { 1: [k, false] }, 2: straight(k + 1), 3: straight(k + 1), 4: straight(k + 2), 6: straight(k + 2), 8: straight(k + 3) });
+const LEN_TER = k => ({ 1: { 1: [k, true] }, 2: { 1: [k + 1, true] }, 3: { 1: [k + 1, false], 2: [k, false] }, 4: { 1: [k + 2, true], 2: [k + 1, true] },
+  6: { 1: [k + 2, false], 2: [k + 1, false], 3: [k + 1, true], 4: [k, false] } });
+const two = { combos: COMBOS_BIN, shapes: SHAPES_BIN, subs: [1, 2, 3, 4], grid: 4, split: 2, rest: {}, key: "figs" };
+const three = { combos: COMBOS_TER, shapes: SHAPES_TER, subs: [1, 2, 3, 4, 6], grid: 6, split: 3, rest: { 3: 1 }, key: "figsT" };
+// Una familia por clase de pulso: negra, corchea, negra con punto, corchea con punto
 const FAMILIES = {
-  bin: { figs: FIGS_BIN, combos: COMBOS_BIN, ruds: RUD_BIN, shapes: SHAPES_BIN, subs: [1, 2, 3, 4], grid: 4, whole: [0, false], len: binary(0), rest: {},
-    pulse: "la negra", say: "blanco negras, amarillo corcheas, verde semicorcheas" },
-  oct: { figs: FIGS_OCT, combos: COMBOS_BIN, ruds: RUD_BIN, shapes: SHAPES_BIN, subs: [1, 2, 3, 4], grid: 4, whole: [1, false], len: binary(1), rest: {},
-    pulse: "la corchea", say: "amarillo corcheas, verde semicorcheas, violeta fusas" },
-  ter: { figs: FIGS_TER, combos: COMBOS_TER, ruds: RUD_TER, shapes: SHAPES_TER, subs: [1, 2, 3, 4, 6], grid: 6, whole: [0, true], rest: { 3: 1 },
-    len: { 1: { 1: [0, true] }, 2: { 1: [1, true] }, 3: { 1: [1, false], 2: [0, false] }, 4: { 1: [2, true], 2: [1, true] }, 6: { 1: [2, false], 2: [1, false], 3: [1, true], 4: [0, false] } },
-    pulse: "la negra con punto", say: "blanco negras con punto, amarillo corcheas, verde semicorcheas" },
+  bin: { ...two, figs: FIGS_BIN, whole: [0, false], len: binary(0), pulse: "negra", say: "blanco negras, amarillo corcheas, verde semicorcheas" },
+  oct: { ...two, figs: FIGS_OCT, whole: [1, false], len: binary(1), pulse: "corchea", say: "amarillo corcheas, verde semicorcheas, violeta fusas" },
+  ter: { ...three, figs: FIGS_TER, whole: [0, true], len: LEN_TER(0), pulse: "negra con punto", say: "blanco negras con punto, amarillo corcheas, verde semicorcheas" },
+  sex: { ...three, figs: FIGS_SEX, whole: [1, true], len: LEN_TER(1), pulse: "corchea con punto", say: "amarillo corcheas con punto, verde semicorcheas, violeta fusas" },
 };
 for (const f of Object.values(FAMILIES)) for (const x of f.figs) { x.fixed = !!x.shape; x.shape ||= "x".repeat(x.n); }
-function setMeter(m) {
-  const { fam, bar } = METERS[m];
-  FAM = FAMILIES[fam]; BAR = bar; COUNT_IN = bar < 3 ? 4 : bar; GRID = FAM.grid;
-  FIGS = FAM.figs; COMBOS = FAM.combos; RUDIMENTS = FAM.ruds; RUD_SHAPES = FAM.shapes;
+function setMeter() {
+  const [num, den, group] = settings.family === "own" ? [settings.num, settings.den, settings.group] : METERS[settings.family][settings.meter];
+  const g = den === 4 ? Array(num).fill(2) : group.split("+").map(Number), [a, b] = den === 16 ? ["oct", "sex"] : ["bin", "ter"];
+  METER = { num, den, group: g };
+  TER = g.every(k => k === 3); MIX = !TER && g.includes(3);
+  FAMS = g.map(k => FAMILIES[k === 3 ? b : a]);
+  LEN = g.map(k => MIX && k === 3 ? 1.5 : 1);
+  BARLEN = 0; CUM = LEN.map(l => (BARLEN += l) - l);
+  BAR = g.length; COUNT_IN = BAR < 3 || BAR > 7 ? 4 : BAR;
+  RUDIMENTS = MIX ? RUD_MIX : TER ? RUD_TER : RUD_BIN;
 }
-const figKey = () => FAM === FAMILIES.ter ? "figsT" : "figs";
-// Figuras tildadas que existen en este compás
-const chosen = () => { const on = FIGS.filter(f => settings[figKey()].includes(f.id)); return on.length ? on : [FIGS[0]]; };
-const finest = () => Math.max(...chosen().map(f => f.n));
+// Lugar que ocupa un pulso en su compás, contando desde la cuenta previa
+const inBar = i => ((i - COUNT_IN) % BAR + BAR) % BAR;
+const famAt = i => FAMS[inBar(i)], lenAt = i => LEN[inBar(i)];
+const kinds = () => [...new Set(FAMS)];
+// Figuras tildadas para una clase de pulso
+const chosen = fam => { const on = fam.figs.filter(f => settings[fam.key].includes(f.id)); return on.length ? on : [fam.figs[0]]; };
+const finest = fam => Math.max(...chosen(fam).map(f => f.n));
+// Cuántas notas por pulso da una figura de Rudimentos
+const subOf = (fam, n) => MIX && fam.split === 3 ? { 1: 1, 2: 3, 4: 6 }[n] : n;
+// Lo máximo, entre las clases de pulso, de notas por unidad de tiempo
+const tightest = count => Math.max(...FAMS.map((f, i) => count(f) / LEN[i]));
 
 const LEVELS = { easy: 1, mid: 2, hard: 3 };
 
@@ -487,11 +529,17 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /* ───────── Ajustes guardados ───────── */
-const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: ["1", "2"], figsT: ["1", "3"], meter: "4/4", last: { bin: "4/4", ter: "6/8" }, hands: "single", level: "easy", view: "game", ramp: false, every: 8, step: 5, top: 140 };
+const settings = { thr: -26, lat: 40, vol: 40, mus: 80, bpm: 100, custom: ">RLRR LRLL", figs: ["1", "2"], figsT: ["1", "3"], family: "bin", meter: "4/4", last: { bin: "4/4", ter: "6/8" }, num: 5, den: 4, group: "2+3", hands: "single", level: "easy", view: "game", ramp: false, every: 8, step: 5, top: 140 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem("pulso") || "{}")); } catch {}
 for (const [k, base] of [["figs", ["1", "2"]], ["figsT", ["1", "3"]]]) settings[k] = Array.isArray(settings[k]) && settings[k].length ? settings[k].map(String) : base;
-if (!Object.hasOwn(METERS, settings.meter)) settings.meter = "4/4";
-setMeter(settings.meter);
+if (settings.family !== "own" && !(Object.hasOwn(METERS, settings.family) && Object.hasOwn(METERS[settings.family], settings.meter))) { settings.family = "bin"; settings.meter = "4/4"; }
+const NUMS = Array.from({ length: 14 }, (_, i) => i + 2), DENS = [4, 8, 16];
+function fixOwn() {
+  if (!NUMS.includes(settings.num)) settings.num = 5;
+  if (!DENS.includes(settings.den)) settings.den = 4;
+  const g = groupings(settings.num); if (!g.includes(settings.group)) settings.group = g[0];
+}
+fixOwn(); setMeter();
 // Tempo del momento: con la subida automática se aparta del elegido, que es el de partida
 let nowBpm = 0, nowLeft = 0, nowFlash = -9;
 const ramping = () => settings.ramp && mode !== "song";
@@ -637,14 +685,14 @@ function outputDelay() { return ctx.outputLatency || ctx.baseLatency || 0; }
 function prepare() {
   if (mode === "song") {
     const k = song.k, p = song.period * k, b0 = song.beats[0] * k;
-    songStart = Math.max(t0, t0 + COUNT_IN * p - b0);
+    songStart = Math.max(t0, t0 + countLen() * p - b0);
     beats = [];
-    for (let i = COUNT_IN; i > 0; i--) beats.push(songStart + b0 - i * p);
+    for (let i = COUNT_IN - 1, t = songStart + b0; i >= 0; i--) beats.unshift(t -= lenAt(i) * p);
     for (const b of song.beats) beats.push(songStart + b * k);
     pending = songNotes(songKind()).map(n => ({ ...n, beat: n.beat + COUNT_IN, time: n.time + songStart, state: "live" }));
-    for (let b = COUNT_IN; b < beats.length; b++) cells[b] = newCell(1);
+    for (let b = COUNT_IN; b < beats.length; b++) cells[b] = newCell(1, famAt(b));
     for (const n of pending) {
-      if (cells[n.beat].n !== n.kind) cells[n.beat] = newCell(n.kind);
+      if (cells[n.beat].n !== n.kind) cells[n.beat] = newCell(n.kind, famAt(n.beat));
       cells[n.beat].slots[n.slot] = n;
     }
     songGap = pending.reduce((m, n) => Math.min(m, n.gap), 0.3);
@@ -654,13 +702,13 @@ function prepare() {
     titles = [{ time: 0, text: song.name + (k === 1 ? "" : ` (a ${songTempo()} BPM)`) }];
   } else {
     const p = 60 / settings.bpm;
-    beats = Array.from({ length: COUNT_IN }, (_, i) => t0 + i * p); tempos = beats.map(() => settings.bpm);
-    cursor = t0 + COUNT_IN * p;
+    cursor = t0; beats = Array.from({ length: COUNT_IN }, (_, i) => (cursor += lenAt(i) * p) - lenAt(i) * p); tempos = beats.map(() => settings.bpm);
   }
   travel = travelGoal();
 }
 const musicGain = () => Math.pow(settings.mus / 100, 1.6);
-const newCell = n => ({ n, slots: Array(n).fill(null) });
+const newCell = (n, fam) => ({ n, fam, slots: Array(n).fill(null) });
+const countLen = () => Array.from({ length: COUNT_IN }, (_, i) => lenAt(i)).reduce((a, x) => a + x, 0);
 
 // BPM del pulso i, a partir del que venía: sube al empezar cada tramo de compases
 function rampAt(i, bpm) {
@@ -668,7 +716,7 @@ function rampAt(i, bpm) {
   return ramping() && bar > 0 && bar % settings.every === 0 && bpm < settings.top ? Math.min(settings.top, bpm + settings.step) : bpm;
 }
 function addBeat() {
-  const i = beats.length, bpm = rampAt(i, tempos[i - 1]), p = 60 / bpm, t = cursor;
+  const i = beats.length, bpm = rampAt(i, tempos[i - 1]), p = 60 / bpm * lenAt(i), t = cursor;
   beats.push(t); tempos.push(bpm); cursor += p;
   return [t, p];
 }
@@ -685,11 +733,11 @@ function extend() {
     return;
   }
   // Siempre hay escrito, como mínimo, lo que se muestra por adelantado
-  const need = COUNT_IN + (reading() ? (firstLine() + page.rows) * page.per * BAR : Math.floor(playPos) + 10);
+  const need = COUNT_IN + (reading() ? lineStart(firstLine() + page.rows) : Math.floor(playPos) + 10);
   while (cursor < until || beats.length < need) {
     if (mode === "random") {
       const shape = nextBeat(bars), n = shape.length, [t, p] = addBeat();
-      cells[beats.length - 1] = newCell(n);
+      cells[beats.length - 1] = newCell(n, famAt(beats.length - 1));
       const at = hitsOf(shape);
       at.forEach((i, j) => {
         const time = t + i * p / n, gap = Math.min(p, ((at[j + 1] ?? n) - i) * p / n, time - lastTime);
@@ -711,10 +759,10 @@ function retime(bpm) {
   let t = old[k];
   for (let i = k; i <= last; i++) {
     bpm = i > k ? rampAt(i, bpm) : bpm;
-    beats[i] = t; tempos[i] = bpm; t += 60 / bpm;
+    beats[i] = t; tempos[i] = bpm; t += 60 / bpm * lenAt(i);
   }
   cursor = t;
-  for (const n of notes) if (n.beat >= k) { n.time = beats[n.beat] + n.slot / n.kind * 60 / tempos[n.beat]; n.gap *= was[n.beat] / tempos[n.beat]; }
+  for (const n of notes) if (n.beat >= k) { n.time = beats[n.beat] + n.slot / n.kind * 60 / tempos[n.beat] * lenAt(n.beat); n.gap *= was[n.beat] / tempos[n.beat]; }
   for (const x of titles) if (x.time > old[k]) {
     let i = k; while (i < last && old[i + 1] <= x.time) i++;
     x.time = beats[i] + (x.time - old[i]) * was[i] / tempos[i];
@@ -723,12 +771,12 @@ function retime(bpm) {
 }
 // Elige la subdivisión de cada pulso entre las tildadas. Arranca dos compases con la más lenta.
 // Compases de arranque, o de una frase: unos ocho pulsos, siempre en compases enteros
-const intro = half => BAR === 3 ? (half ? 3 : 6) : half ? 4 : 8;
+const intro = half => BAR > 4 ? BAR : BAR === 3 ? (half ? 3 : 6) : half ? 4 : 8;
 let lastFig = null, lastShape = "", lastTime = -9;
 function nextFig(i) {
-  const on = chosen(), hard = settings.level === "hard";
+  const on = chosen(FAMS[i % BAR]), hard = settings.level === "hard";
   if (i < intro(hard)) return lastFig = on[0];
-  if (!hard && i % 2 && Math.random() < 0.4) return lastFig;      // a veces repite, para que se arme una frase
+  if (!hard && i % 2 && on.includes(lastFig) && Math.random() < 0.4) return lastFig;      // a veces repite, para que se arme una frase
   const w = f => settings.level === "easy" ? f.peso : f.n > 2 && !f.fixed ? 4 : 2;   // en Medio y Difícil pesan más las que se combinan
   let x = Math.random() * on.reduce((a, f) => a + w(f), 0);
   for (const f of on) if ((x -= w(f)) < 0) return lastFig = f;
@@ -737,7 +785,7 @@ function nextFig(i) {
 // El dibujo de un pulso: "xxxx" son cuatro semis, "x-xx" una corchea y dos semis
 const hitsOf = shape => [...shape].map((c, i) => c === "x" ? i : -1).filter(i => i >= 0);
 function nextBeat(i) {
-  const before = lastFig, fig = nextFig(i), n = fig.n, full = fig.shape, { mid, hard } = COMBOS[n], lv = settings.level;
+  const before = lastFig, COMBOS = FAMS[i % BAR].combos, fig = nextFig(i), n = fig.n, full = fig.shape, { mid, hard } = COMBOS[n], lv = settings.level;
   const chance = fig.fixed ? 0 : lv === "hard" ? (n === 1 ? 0.2 : n === 2 ? 0.4 : 0.8) : lv === "mid" ? 0.75 : 0;
   let shape = full;
   if (i >= intro(lv === "hard")) {
@@ -782,30 +830,31 @@ function newBlock(time) {
   sub = surprise ? rud[1] : +$("sub").value;
   const seq = parse(rud[2]);
   block = { rud, mixed, seq, hits: seq.filter(k => k.hand), at: 0,
-    left: mixed ? intro() : wholeBars(lv === "hard" ? intro(true) : Math.max(intro(), 2 * seq.length / sub), seq.length) };
+    left: mixed ? intro() : wholeBars(lv === "hard" ? intro(true) : Math.max(intro(), 2 * seq.length / barSlots() * BAR), seq.length) };
   if (!old || surprise || old.mixed !== mixed) titles.push({ time: old ? time : 0, text: rud[0] + (mixed ? ", combinado:  " : ":  ") + rud[2] });
 }
 // Pulsos hasta que el rudimento termina una vuelta justo al final de un compás
+const barSlots = () => FAMS.reduce((a, f) => a + subOf(f, sub), 0);
 function wholeBars(from, len) {
   const start = Math.ceil(from / BAR) * BAR;
-  for (let b = start; b < start + 48; b += BAR) if (b * sub % len === 0) return b;
+  for (let b = start; b < start + 48; b += BAR) if (b / BAR * barSlots() % len === 0) return b;
   return start;
 }
 function rudBeat() {
   if (!block || block.left <= 0 && ($("rud").value === "surprise" || !queue.length)) { queue = []; newBlock(cursor); }
   block.left--;
-  const [t, p] = addBeat();
+  const [t, p] = addBeat(), fam = famAt(beats.length - 1), m = subOf(fam, sub);
   if (!block.mixed) {
-    cells[beats.length - 1] = newCell(sub);
-    for (let i = 0; i < sub; i++) {
+    cells[beats.length - 1] = newCell(m, fam);
+    for (let i = 0; i < m; i++) {
       if (!queue.length) queue.push(...block.seq);
       const k = queue.shift();
-      if (k.hand) addNote(i, { time: lastTime = t + i * p / sub, gap: p / sub, kind: sub, ...k });
+      if (k.hand) addNote(i, { time: lastTime = t + i * p / m, gap: p / m, kind: m, ...k });
     }
     return;
   }
-  const shape = lastShape = pick(RUD_SHAPES[rudLevel()][sub].filter(x => x !== lastShape)), n = shape.length, at = hitsOf(shape);
-  cells[beats.length - 1] = newCell(n);
+  const shape = lastShape = pick(fam.shapes[rudLevel()][m].filter(x => x !== lastShape)), n = shape.length, at = hitsOf(shape);
+  cells[beats.length - 1] = newCell(n, fam);
   at.forEach((i, j) => {
     const time = t + i * p / n, gap = Math.min(p, ((at[j + 1] ?? n) - i) * p / n, time - lastTime);
     lastTime = time;
@@ -814,7 +863,7 @@ function rudBeat() {
 }
 // La subdivisión más chica que puede salir en Rudimentos
 function rudFinest() {
-  return $("rud").value === "surprise" ? GRID : +$("sub").value;
+  return tightest(f => $("rud").value === "surprise" ? f.grid : subOf(f, +$("sub").value));
 }
 
 function parse(text) {
@@ -831,9 +880,12 @@ function schedule() {
   if (state !== "running") return;
   for (; nextClick < beats.length && beats[nextClick] < ctx.currentTime + 0.15; nextClick++) {
     const t = beats[nextClick];
-    if (t > ctx.currentTime - 0.02) click(Math.max(t, ctx.currentTime), mode !== "song" && nextClick % BAR === 0);
-    // En ternario la cuenta previa marca bajito las tres corcheas, para entrar sintiendo el compás
-    if (FAM === FAMILIES.ter && mode !== "song" && nextClick < COUNT_IN) for (const k of [1, 2]) click(Math.max(t, ctx.currentTime) + k * 20 / tempos[nextClick], false, 0.35);
+    if (t > ctx.currentTime - 0.02) click(Math.max(t, ctx.currentTime), mode !== "song" && inBar(nextClick) === 0);
+    // Con 8 o 16 abajo, la cuenta previa marca bajito las corcheas (o semis) de cada pulso
+    if (METER.den > 4 && mode !== "song" && nextClick < COUNT_IN) {
+      const d = famAt(nextClick).split;
+      for (let k = 1; k < d; k++) click(Math.max(t, ctx.currentTime) + k * 60 / tempos[nextClick] * lenAt(nextClick) / d, false, 0.35);
+    }
   }
 }
 
@@ -1001,7 +1053,7 @@ function resize() {
 const laneCenter = n => W / 2 + (n.hand === "R" ? 1 : -1) * laneW / 4;
 function minGap() {
   if (mode === "song") return songGap;
-  if (mode === "random") return 60 / playBpm() / finest();
+  if (mode === "random") return 60 / playBpm() / tightest(finest);
   return 60 / playBpm() / rudFinest();
 }
 // Cuanto más juntas las notas, más rápido caen, para que se lean separadas
@@ -1010,7 +1062,7 @@ function makeSprites() {
   const dpr = ratio();
   R = clamp(lineY / travelGoal() * minGap() * 0.42, 11, 26);
   sprites = {};
-  for (const f of FIGS) for (const h of ["R", "L"]) for (const a of ["", ">"]) sprites[f.n + h + a] = makeSprite(f.color, dpr, h, a);
+  for (const c of new Set(kinds().flatMap(k => k.figs.map(f => f.color)))) for (const h of ["R", "L"]) for (const a of ["", ">"]) sprites[c + h + a] = makeSprite(c, dpr, h, a);
 }
 // Cada ficha se dibuja una sola vez y se reutiliza: mucho más rápido que hacerlo por cuadro
 function makeSprite(color, dpr, letter, accent) {
@@ -1075,7 +1127,7 @@ const RESTS = [   // negra, corchea, semicorchea
 // Si una duración no existe como figura sola, se escribe la más larga que entra y se completa con silencios.
 function figures(cell) {
   if (cell.ev) return cell.ev;
-  const { n, slots } = cell, vals = FAM.len[n], out = [], [wb, wd] = FAM.whole;
+  const { n, slots } = cell, { fam } = cell, vals = fam.len[n], out = [], [wb, wd] = fam.whole;
   const hits = slots.map((x, i) => x ? i : -1).filter(i => i >= 0);
   const put = (at, len, note, max = 9) => {
     let l = Math.min(len, max); while (!vals[l]) l--;
@@ -1083,19 +1135,19 @@ function figures(cell) {
     return l;
   };
   if (!hits.length) return cell.ev = [{ at: 0, beams: wb, dot: wd, note: null }];
-  for (let at = 0; at < hits[0];) at += put(at, hits[0] - at, null, FAM.rest[n] || 2);
+  for (let at = 0; at < hits[0];) at += put(at, hits[0] - at, null, fam.rest[n] || 2);
   hits.forEach((at, i) => {
     const end = hits[i + 1] ?? n;
     if (end - at === n) return void out.push({ at, beams: wb, dot: wd, note: slots[at] });
     let k = at + put(at, end - at, slots[at]);
-    while (k < end) k += put(k, end - k, null, FAM.rest[n] || 2);
+    while (k < end) k += put(k, end - k, null, fam.rest[n] || 2);
   });
   return cell.ev = out;
 }
 
 /* Dibuja un pulso. En la partitura (staff) y es la línea de arriba del pentagrama, el sol es la
    mano derecha y el do la izquierda. Al costado del carril, y es la altura de las cabezas. */
-function drawCell(c, cell, X, y, bw, sp, staff, color, group) {
+function drawCell(c, cell, X, y, bw, sp, staff, color) {
   const ev = figures(cell), n = cell.n, step = bw / n, hr = sp * 0.6;
   const top = staff ? y - sp * 0.6 : y - sp * 3.4, xs = e => X + e.at * step;
   const headY = hand => staff ? y + (hand === "L" ? 5 : 3) * sp : y;
@@ -1138,11 +1190,11 @@ function drawCell(c, cell, X, y, bw, sp, staff, color, group) {
       c.fillText(e.note.hand, x, y + sp * 7.7);
     }
   }
-  // Barras que unen las figuras del pulso; con group, las dibuja después quien llama, para todo el compás
+  // Barras que unen las figuras del pulso
   const b = ev.filter(e => e.note && e.beams).map(e => ({ x: stemX(xs(e)), beams: e.beams, stub: Math.min(sp, step * 0.6) }));
-  if (group) group.push(...b); else drawBeams(c, b, top, sp, color);
+  drawBeams(c, b, top, sp, color);
   c.fillStyle = c.strokeStyle = color;
-  if (FAM !== FAMILIES.ter && n % 3 === 0 && ev.length > 1) {
+  if (cell.fam.split === 2 && n % 3 === 0 && ev.length > 1) {
     const a = xs(ev[0]) - hr, z = xs(ev[ev.length - 1]) + hr * 1.6, m = (a + z) / 2;
     const ty = top - sp * (ev.some(e => e.note && e.note.accent) ? 1.75 : 0.45);
     c.font = `italic 700 ${sp * 1.75}px Georgia,"Times New Roman",serif`; c.textAlign = "center"; c.fillText(n, m, ty);
@@ -1170,74 +1222,79 @@ function drawBeams(c, b, top, sp, color) {
 /* ───────── Vista de lectura ─────────
    Hay varios renglones a la vista. Cuando el cursor termina uno, ese renglón se
    reemplaza por los compases que siguen: la hoja no se mueve mientras se lee. */
-let page = { per: 2, rows: 2, sp: 10 }, sheet = [];
+let page = { per: 2, parts: 1, chunk: 4, units: 8, rows: 2, sp: 10 }, sheet = [];
 function densest() {
-  if (mode === "random" || mode === "song" && songKind() === "mix") return finest();
-  if (mode === "song") return songKind() === "beat" ? 1 : GRID;
+  if (mode === "random" || mode === "song" && songKind() === "mix") return tightest(finest);
+  if (mode === "song") return songKind() === "beat" ? 1 : tightest(f => f.grid);
   const v = $("rud").value, seq = v === "custom" ? parse(settings.custom) : RUDIMENTS[v] && parse(RUDIMENTS[v][2]);
-  if (v === "surprise") return GRID + (settings.level === "easy" ? 0 : 1.01);
-  return rudFinest() + (seq && seq.some(k => k.grace) ? 1.01 : 0)   // el resto marca que hay adornos;
+  if (v === "surprise") return rudFinest() + (settings.level === "easy" ? 0 : 1);
+  return rudFinest() + (seq && seq.some(k => k.grace) ? 1 : 0);
 }
 function makePage() {
   const big = W > 700, maxN = densest(), w = Math.min(W - 12, 1120), avail = w - 24, room = H - 72;
-  const fit = avail * 0.94 / (BAR * Math.max(maxN * (big ? 20 : 13), big ? 50 : 38));
+  const fit = avail * 0.94 / (BARLEN * Math.max(maxN * (big ? 20 : 13), big ? 50 : 38));
   const per = (BAR === 4 ? [4, 2] : [8, 6, 4, 3, 2]).find(n => n <= fit) || 1;       // compases por renglón
-  let sp = big ? 13 : 10;
-  for (let i = 0; i < 4; i++) sp = Math.min(big ? 13 : 10, (avail - 5.7 * sp) / (per * BAR) / maxN / 1.35);
+  const most = big ? 13 : 10;
+  let sp, parts = 0, chunk, units;
+  do {                                               // parte el compás hasta que las notas se lean bien
+    chunk = Math.ceil(BAR / ++parts); units = parts > 1 ? Math.max(...Array.from({ length: parts }, (_, k) => unitsTo(Math.min(BAR, (k + 1) * chunk)) - unitsTo(Math.min(BAR, k * chunk)))) : per * BARLEN;
+    sp = most;
+    for (let i = 0; i < 4; i++) sp = Math.min(most, (avail - 5.7 * sp) / units / maxN / 1.35);
+  } while (BAR > 4 && sp < 7 && chunk > 3);
   if (room / (12.4 * sp) < 2) sp = Math.max(4, room / 24.8);
   const rows = clamp(Math.floor(room / (12.4 * sp)), 2, 4), rowH = Math.min(room / rows, 15 * sp), h = rows * rowH;
-  page = { per, sp, grace: maxN % 1 > 0, rows, rowH, maxN, h, w, x: (W - w) / 2, y: 6 + Math.max(0, (room - h) / 2), dy: (rowH - 12.4 * sp) / 2 + 4 * sp };
+  page = { per, parts, chunk, units, sp, grace: mode === "rud" && maxN > rudFinest(), rows, rowH, maxN, h, w, x: (W - w) / 2, y: 6 + Math.max(0, (room - h) / 2), dy: (rowH - 12.4 * sp) / 2 + 4 * sp };
   sheet = [];
 }
+// Distancia al pulso i del renglón (con decimales), en unidades de ancho
+const unitsTo = i => { const k = Math.floor(i), j = k % BAR; return Math.floor(k / BAR) * BARLEN + CUM[j] + (i - k) * LEN[j]; };
 // Primer renglón visible: el que terminó se queda un pulso más, para ver cómo salió
-const firstLine = () => Math.max(0, Math.floor((playPos - 1) / (page.per * BAR)));
+const lineStart = line => page.parts > 1 ? Math.floor(line / page.parts) * BAR + Math.min(BAR, line % page.parts * page.chunk) : line * page.per * BAR;
+const lineOf = beat => page.parts > 1 ? Math.floor(beat / BAR) * page.parts + Math.floor(beat % BAR / page.chunk) : Math.floor(beat / (page.per * BAR));
+const firstLine = () => Math.max(0, lineOf(Math.max(0, playPos - 1)));
 function lineBox(line) {
-  const { x, w, sp, per, maxN } = page, start = x + 12 + sp * (line ? 3.5 : 5.7), end = x + w - 12, bw = (end - start) / (per * BAR);
+  const { x, w, sp, units, maxN } = page, start = x + 12 + sp * (line ? 3.5 : 5.7), end = x + w - 12, bw = (end - start) / units;
   return { start, end, bw, pad: page.grace ? Math.min(sp * 2.8, bw / (maxN - 1) * 0.7) : clamp(bw / maxN * 0.5, 5, 22) };
 }
 const rowY = line => page.y + (line % page.rows) * page.rowH + page.dy;
 function notePoint(n) {
-  const b = n.beat - COUNT_IN, line = Math.floor(b / (page.per * BAR)), l = lineBox(line);
-  return [l.start + l.pad + (b % (page.per * BAR) + n.slot / n.kind) * l.bw, rowY(line) + (n.hand === "L" ? 5 : 3) * page.sp];
+  const b = n.beat - COUNT_IN, line = lineOf(b), l = lineBox(line);
+  return [l.start + l.pad + (unitsTo(b + n.slot / n.kind) - unitsTo(lineStart(line))) * l.bw, rowY(line) + (n.hand === "L" ? 5 : 3) * page.sp];
 }
 function paintLine(line) {
-  const { sp, per, rowH, dy: y } = page, l = lineBox(line), dpr = ratio(), cn = document.createElement("canvas");
+  const { sp, rowH, dy: y } = page, l = lineBox(line), from = lineStart(line), to = lineStart(line + 1), at = b => l.start + (unitsTo(b) - unitsTo(from)) * l.bw, dpr = ratio(), cn = document.createElement("canvas");
   cn.width = Math.ceil(W * dpr); cn.height = Math.ceil(rowH * dpr);
   const c = cn.getContext("2d"); c.scale(dpr, dpr);
   const x0 = page.x + 12;
   c.fillStyle = "rgba(60,25,15,.62)";
-  for (let i = 0; i < 5; i++) c.fillRect(x0, y + i * sp - 0.5, l.end - x0, 1);
+  for (let i = 0; i < 5; i++) c.fillRect(x0, y + i * sp - 0.5, at(to) - x0, 1);
   c.fillStyle = INK.ink;
   c.save(); c.translate(x0 - sp * 0.3, y + 3 * sp + 160 * sp / 170); c.scale(sp / 170, sp / 170); c.fill(CLEF); c.restore();
   if (!line) {
     c.font = `800 ${sp * 2.75}px Georgia,"Times New Roman",serif`; c.textAlign = "center";
-    settings.meter.split("/").forEach((t, i) => c.fillText(t, x0 + sp * 4.2, y + sp * (1.95 + 2 * i), sp * 2.5));
+    [METER.num, METER.den].forEach((t, i) => c.fillText(t, x0 + sp * 4.2, y + sp * (1.95 + 2 * i), sp * 2.5));
   }
-  for (let b = 1; b <= per; b++) c.fillRect(l.start + b * BAR * l.bw - 0.75, y, 1.5, 4 * sp);
-  let group = null;
-  for (let i = 0; i < per * BAR; i++) {
-    const cell = cells[COUNT_IN + line * per * BAR + i];
-    // En 2/8 las corcheas del compás van unidas entre sí
-    if (FAM === FAMILIES.oct && i % BAR === 0) group = [];
-    if (cell) drawCell(c, cell, l.start + l.pad + i * l.bw, y, l.bw, sp, true, INK.ink, group);
-    if (group && i % BAR === BAR - 1) drawBeams(c, group, y - sp * 0.6, sp, INK.ink);
+  for (let b = from + 1; b <= to; b++) if (b % BAR === 0) c.fillRect(at(b) - 0.75, y, 1.5, 4 * sp);
+  for (let i = from; i < to; i++) {
+    const cell = cells[COUNT_IN + i];
+    if (cell) drawCell(c, cell, at(i) + l.pad, y, LEN[i % BAR] * l.bw, sp, true, INK.ink);
   }
   return cn;
 }
 function drawRead(pulse, beatPos) {
-  const { x, y, w, h, sp, per, rows, rowH } = page, len = per * BAR, first = firstLine(), now = Math.floor(playPos / len);
+  const { x, y, w, h, sp, rows, rowH } = page, first = firstLine(), now = lineOf(playPos);
   g.fillStyle = "rgba(20,4,5,.45)"; g.fillRect(x - 3, y + 1, w + 6, h + 9);
   g.fillStyle = "#7f5b34"; g.fillRect(x - 5, y - 5, w + 10, h + 10);
   g.fillStyle = "#f7e9cc"; g.fillRect(x, y, w, h);
-  const running = state === "running", l = lineBox(now), top = rowY(now), beat = Math.floor(playPos) % len;
+  const running = state === "running", l = lineBox(now), top = rowY(now), beat = Math.floor(playPos), zero = unitsTo(lineStart(now));
   if (running) {
     g.fillStyle = `rgba(219,150,70,${0.2 + pulse * 0.22})`;
-    g.fillRect(l.start + l.pad + beat * l.bw - Math.min(l.pad, l.bw / 2), top - sp * 1.1, l.bw, sp * 9.3);
+    g.fillRect(l.start + l.pad + (unitsTo(beat) - zero) * l.bw - Math.min(l.pad, l.bw / 2), top - sp * 1.1, LEN[beat % BAR] * l.bw, sp * 9.3);
   }
   for (let line = first; line < first + rows; line++) {
-    const s = line % rows, from = COUNT_IN + line * len;
+    const s = line % rows, from = COUNT_IN + lineStart(line), to = COUNT_IN + lineStart(line + 1);
     let key = line + ":";
-    for (let i = from; i < from + len; i++) if (cells[i]) { key += cells[i].n; for (const n of cells[i].slots) key += n ? n.mark ? n.mark[0] : "." : "-"; }
+    for (let i = from; i < to; i++) if (cells[i]) { key += cells[i].n; for (const n of cells[i].slots) key += n ? n.mark ? n.mark[0] : "." : "-"; }
     if (!sheet[s] || sheet[s].key !== key) sheet[s] = { key, line, born: sheet[s] && sheet[s].line === line ? sheet[s].born : performance.now(), img: paintLine(line) };
     g.globalAlpha = (line < now ? 0.45 : 1) * (calm.matches ? 1 : clamp((performance.now() - sheet[s].born) / 260, 0, 1));
     g.drawImage(sheet[s].img, 0, y + s * rowH, W, sheet[s].img.height / ratio());
@@ -1245,14 +1302,14 @@ function drawRead(pulse, beatPos) {
   }
   if (!running) return;
   // Cursor: avanza parejo y la bolita pica en cada pulso
-  const cx = l.start + l.pad + (playPos % len) * l.bw, hop = calm.matches ? 0 : Math.sin(Math.PI * (Math.max(0, beatPos) % 1)) * sp * 1.1;
+  const cx = l.start + l.pad + (unitsTo(playPos) - zero) * l.bw, hop = calm.matches ? 0 : Math.sin(Math.PI * (Math.max(0, beatPos) % 1)) * sp * 1.1;
   g.fillStyle = "rgba(163,28,34,.8)"; g.fillRect(cx - 1.25, top - sp * 1.5, 2.5, sp * 7.6);
   g.fillStyle = "#a31c22"; g.beginPath(); g.arc(cx, top - sp * 1.7 - hop, Math.max(4, sp * 0.5), 0, 7); g.fill();
 }
 
 // Color de un pulso: un solo golpe es una negra, aunque el rudimento esté escrito en semicorcheas
 const beatKind = cell => figures(cell).length === 1 ? 1 : cell.n;
-const colorOf = kind => FIGS.find(f => f.n === kind).color;
+const colorOf = cell => { const k = beatKind(cell); return cell.fam.figs.find(f => f.n === k).color; };
 
 // En el juego, a la derecha: la fila de figuras. La que se toca está a la altura de la línea
 // y las que siguen hacen cola hacia arriba, en el mismo orden en que bajan las notas.
@@ -1263,13 +1320,13 @@ function drawQueue(beatPos) {
   for (let i = 0; i < 9; i++) {
     const cell = cells[now + i], up = i - slide, y = lineY - up * rh - (up > 0 ? Math.min(1, up) * 10 : 0);
     if (!cell || y < sp * 5) break;
-    const ev = figures(cell), kind = beatKind(cell), color = colorOf(kind), one = ev.length === 1;
+    const ev = figures(cell), color = colorOf(cell), one = ev.length === 1;
     g.globalAlpha = i === 0 ? (beatPos < COUNT_IN ? 0.7 : 1 - slide) : clamp(0.95 - up * 0.06, 0.55, 1);
     drawCell(g, cell, x + (one ? cw / 2 : cw / cell.n / 2), y, cw, sp, false, color);
     if (i) continue;
     const full = ev.every(e => e.note);
     g.fillStyle = color; g.font = `700 12px ${FONT}`; g.textAlign = "center";
-    const shape = cell.slots.map(s => s ? "x" : "-").join(""), fig = one ? full && FIGS[0] : FIGS.find(f => f.shape === shape);
+    const shape = cell.slots.map(s => s ? "x" : "-").join(""), fig = one ? full && cell.fam.figs[0] : cell.fam.figs.find(f => f.shape === shape);
     if (fig) {                                     // nombre de la figura, en renglones cortos
       const lines = [];
       for (const w of fig.name.split(" ")) { const k = lines.length - 1; if (k >= 0 && (lines[k] + " " + w).length <= 13) lines[k] += " " + w; else lines.push(w); }
@@ -1357,7 +1414,7 @@ function drawLane(vis, running, beatPos, pulse) {
 
   // Líneas de pulso; la primera de cada compás es más fuerte
   if (running) for (let b = Math.max(0, beatAt - 1); b < beats.length; b++) {
-    const y = lineY - (beats[b] - vis) * speed, strong = b % BAR === 0;
+    const y = lineY - (beats[b] - vis) * speed, strong = inBar(b) === 0;
     if (y < 0) break;
     g.fillStyle = strong ? "rgba(255,236,200,.5)" : "rgba(255,236,200,.2)";
     g.fillRect(laneX + 2, y - 0.5, laneW - 4, strong ? 2 : 1);
@@ -1376,7 +1433,7 @@ function drawLane(vis, running, beatPos, pulse) {
   g.fillStyle = zoneGlow > 0.1 ? zoneColor : "#fff1dc"; g.fillRect(laneX - 8, lineY - 1.5, laneW + 16, 3);
   g.strokeStyle = zoneGlow > 0.1 ? zoneColor : `rgba(255,241,220,${0.7 + pulse * 0.3})`;
   g.lineWidth = 2.5; g.fillStyle = "rgba(42,10,12,.82)";
-  const live = running && cells[Math.max(COUNT_IN, Math.floor(beatPos))], aim = live && colorOf(beatKind(live));   // los círculos toman el color de la figura
+  const live = running && cells[Math.max(COUNT_IN, Math.floor(beatPos))], aim = live && colorOf(live);   // los círculos toman el color de la figura
   for (const x of [cx - laneW / 4, cx + laneW / 4]) {
     g.beginPath(); g.arc(x, lineY, R + 5 + pulse * 4, 0, 7); g.fill();
     if (aim) { g.save(); g.globalAlpha = 0.3; g.fillStyle = aim; g.fill(); g.restore(); }
@@ -1389,12 +1446,12 @@ function drawLane(vis, running, beatPos, pulse) {
     const n = notes[i], y = lineY - (n.time - vis) * speed;
     if (n.state === "hit" || y < -s || y > H + s) continue;
     g.globalAlpha = n.state === "missed" ? 0.22 : 1;
-    const x = laneCenter(n), kind = beatKind(cells[n.beat]);
+    const x = laneCenter(n), color = colorOf(cells[n.beat]);
     for (let k = 1; k <= (n.grace || 0); k++) {       // adornos: nota chica en la otra mano
       const q = s * 0.5;
-      g.drawImage(sprites[kind + (n.hand === "R" ? "L" : "R")], 2 * cx - x - q / 2, y + (k - 0.5) * R * 1.15 - q / 2, q, q);
+      g.drawImage(sprites[color + (n.hand === "R" ? "L" : "R")], 2 * cx - x - q / 2, y + (k - 0.5) * R * 1.15 - q / 2, q, q);
     }
-    g.drawImage(sprites[kind + n.hand + (n.accent ? ">" : "")], x - s / 2, y - s / 2, s, s);
+    g.drawImage(sprites[color + n.hand + (n.accent ? ">" : "")], x - s / 2, y - s / 2, s, s);
   }
   g.globalAlpha = 1;
   if (running) drawQueue(beatPos);
@@ -1437,15 +1494,18 @@ addEventListener("keyup", e => { if (e.code === "Space" && state === "running") 
 cv.addEventListener("pointerdown", () => { if (state === "running") registerHit(ctx.currentTime, false); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) stop("El juego se detuvo al cambiar de pestaña."); });
 /* ───────── Qué practicar ───────── */
+const figName = (fam, n) => fam.figs.find(f => f.n === n && !f.fixed).name;
 function fillRudiments() {
   const v = $("rud").value || "2";
   $("rud").innerHTML = '<option value="surprise">Sorpresa: van cambiando solos</option><option value="custom">Escribir mi combinación…</option>' +
     RUDIMENTS.map((x, i) => `<option value="${i}">${x[0]}</option>`).join("");
   $("rud").value = v;
-  $("sub").innerHTML = FAM.subs.map(n => `<option value="${n}">${FIGS.find(f => f.n === n && !f.fixed).name}</option>`).join("");
+  const names = MIX ? { 1: "Una nota por pulso", 2: FAMS[0].split === 2 ? figName(FAMS[0], 2) : figName(FAMS[0], 3), 4: METER.den === 16 ? "Fusas" : "Semicorcheas" }
+    : Object.fromEntries(FAMS[0].subs.map(n => [n, figName(FAMS[0], n)]));
+  $("sub").innerHTML = Object.entries(names).map(([n, t]) => `<option value="${n}">${t}</option>`).join("");
   defaultSub();
 }
-const defaultSub = () => { const x = RUDIMENTS[$("rud").value]; $("sub").value = x ? x[1] : FAM === FAMILIES.ter ? 3 : 4; };
+const defaultSub = () => { const x = RUDIMENTS[$("rud").value]; $("sub").value = x ? x[1] : TER ? 3 : 4; };
 fillRudiments();
 $("custom").value = settings.custom;
 function showSetup() {
@@ -1467,57 +1527,69 @@ function showSetup() {
 }
 const songKind = () => document.querySelector("[name=smode]:checked").value === "mix" ? "mix" : $("play").value;
 function fillFigs() {
-  $("figs").innerHTML = FIGS.map(f => `<label style="--c:${f.color}"><input type="checkbox" value="${f.id}"><i></i>${f.name}</label>`).join("");
-  const on = chosen();
-  document.querySelectorAll("#figs input").forEach((x, i) => {
-    x.checked = on.includes(FIGS[i]);
-    x.addEventListener("change", () => {
-      const now = [...document.querySelectorAll("#figs input:checked")].map(y => y.value);
-      if (!now.length) return void (x.checked = true);       // siempre queda al menos una
-      // Las que no existen en este compás quedan guardadas para cuando se vuelva al otro
-      settings[figKey()] = now.concat(settings[figKey()].filter(id => !FIGS.some(f => f.id === id)));
-      saveSettings(); showLevel(); resize();
+  const say = f => `<small>En los pulsos de ${f.pulse}</small>`;
+  $("figs").innerHTML = kinds().map(k => (MIX ? say(k) : "") + `<div class="figs" data-key="${k.key}">` +
+    k.figs.map(f => `<label style="--c:${f.color}"><input type="checkbox" value="${f.id}"><i></i>${f.name}</label>`).join("") + "</div>").join("");
+  for (const fam of kinds()) {
+    const boxes = [...document.querySelectorAll(`#figs [data-key=${fam.key}] input`)], on = chosen(fam);
+    boxes.forEach((x, i) => {
+      x.checked = on.includes(fam.figs[i]);
+      x.addEventListener("change", () => {
+        const now = boxes.filter(y => y.checked).map(y => y.value);
+        if (!now.length) return void (x.checked = true);       // siempre queda al menos una
+        // Las que no existen en este compás quedan guardadas para cuando se vuelva al otro
+        settings[fam.key] = now.concat(settings[fam.key].filter(id => !fam.figs.some(f => f.id === id)));
+        saveSettings(); showLevel(); resize();
+      });
     });
-  });
+  }
 }
 fillFigs();
-const METER_HELP = {
-  "2/4": "Dos pulsos de negra.", "3/4": "Tres pulsos de negra.", "4/4": "Cuatro pulsos de negra.",
-  "2/8": "Dos pulsos de corchea: el tempo marca la corchea.",
-  "3/8": "Un pulso de negra con punto, que es lo que marca el tempo.", "6/8": "Dos pulsos de negra con punto, que es lo que marca el tempo.",
-  "9/8": "Tres pulsos de negra con punto, que es lo que marca el tempo.", "12/8": "Cuatro pulsos de negra con punto, que es lo que marca el tempo.",
-};
-function showMeter() {
-  const fam = familyOf(settings.meter);
-  document.querySelectorAll("[name=family]").forEach(x => x.checked = x.value === fam);
-  if ($("meters").dataset.fam !== fam) {
-    $("meters").dataset.fam = fam;
-    $("meters").innerHTML = Object.keys(METERS).filter(m => familyOf(m) === fam).map(m => `<label><input type="radio" name="meter" value="${m}">${m}</label>`).join("");
-    document.querySelectorAll("[name=meter]").forEach(x => x.addEventListener("change", () => chooseMeter(x.value)));
-  }
-  document.querySelectorAll("[name=meter]").forEach(x => x.checked = x.value === settings.meter);
-  $("meterHelp").textContent = METER_HELP[settings.meter];
-  $("fix3").hidden = fam !== "ter"; $("shift").textContent = fam === "ter" ? "Correr ⅓" : "Correr ½"; $("oneBox").hidden = BAR === 1;
+const COUNT = ["", "Un pulso", "Dos pulsos", "Tres pulsos", "Cuatro pulsos", "Cinco pulsos", "Seis pulsos", "Siete pulsos"];
+function meterHelp() {
+  const many = COUNT[BAR] || BAR + " pulsos";
+  if (MIX) return `${many} desiguales: ${METER.group.join("+")} ${METER.den === 8 ? "corcheas" : "semicorcheas"}. El tempo marca la ${METER.den === 8 ? "negra" : "corchea"}.`;
+  return `${many} de ${FAMS[0].pulse}` + (FAMS[0] === FAMILIES.bin ? "." : ", que es lo que marca el tempo.");
 }
-function chooseMeter(m) {
-  const before = FAM;
-  settings.meter = m; settings.last = { ...settings.last, [familyOf(m)]: m };
-  setMeter(m); saveSettings();
-  if (FAM !== before) { fillRudiments(); fillFigs(); }
-  showMeter(); showRamp();
+function showMeter() {
+  const fam = settings.family, own = fam === "own";
+  document.querySelectorAll("[name=family]").forEach(x => x.checked = x.value === fam);
+  $("meters").hidden = own; $("own").hidden = !own;
+  if (!own) {
+    $("meters").innerHTML = Object.keys(METERS[fam]).map(m => `<label><input type="radio" name="meter" value="${m}"${m === settings.meter ? " checked" : ""}>${m}</label>`).join("");
+    document.querySelectorAll("[name=meter]").forEach(x => x.addEventListener("change", () => {
+      settings.meter = x.value; settings.last = { ...settings.last, [fam]: x.value }; applyMeter(); document.querySelector("[name=meter]:checked").focus();
+    }));
+  }
+  const g = groupings(settings.num);
+  $("num").value = settings.num; $("den").value = settings.den;
+  $("group").innerHTML = g.map(x => `<option>${x}</option>`).join(""); $("group").value = settings.group;
+  $("groupBox").hidden = !own || settings.den === 4 || g.length < 2;
+  $("meterHelp").textContent = meterHelp() + (own && (MIX || METER.den === 16 || BAR > 4) ? " Es un compás difícil, para quien ya lee con soltura: conviene empezar lento y con pocas figuras." : "");
+  $("fix3").hidden = !TER; $("shift").textContent = TER ? "Correr ⅓" : "Correr ½"; $("oneBox").hidden = BAR === 1;
+}
+function applyMeter() {
+  const was = TER;
+  setMeter(); saveSettings();
+  fillRudiments(); fillFigs(); showMeter(); showRamp();
   if (song) {
-    if ((FAM === FAMILIES.ter) !== (before === FAMILIES.ter)) {      // otro tipo de compás: se busca de nuevo el pulso
-      try { song.all = findBeats(song.raw, FAM === FAMILIES.ter).beats; } catch {}
+    if (TER !== was) {                                 // otro tipo de pulso: se busca de nuevo
       songJob++; $("toggle").disabled = false;           // corta un cambio de tempo a medio hacer
+      try { song.all = findBeats(song.raw, TER).beats; } catch {}
       song.audio = song.buffer; song.k = 1;
     }
-    song.one = 0; song.beats = song.all; songInfo();
+    song.one = 0; layBeats(); songInfo();
   }
   showSetup();
 }
+$("num").innerHTML = NUMS.map(n => `<option>${n}</option>`).join(""); $("den").innerHTML = DENS.map(n => `<option>${n}</option>`).join("");
+$("num").addEventListener("change", () => { settings.num = +$("num").value; settings.group = ""; fixOwn(); applyMeter(); });
+$("den").addEventListener("change", () => { settings.den = +$("den").value; applyMeter(); });
+$("group").addEventListener("change", () => { settings.group = $("group").value; applyMeter(); });
 document.querySelectorAll("[name=family]").forEach(x => x.addEventListener("change", () => {
-  const m = settings.last && settings.last[x.value];
-  chooseMeter(Object.hasOwn(METERS, m) && familyOf(m) === x.value ? m : x.value === "ter" ? "6/8" : "4/4");
+  settings.family = x.value;
+  if (x.value !== "own") { const m = settings.last && settings.last[x.value]; settings.meter = Object.hasOwn(METERS[x.value], m) ? m : x.value === "ter" ? "6/8" : "4/4"; }
+  applyMeter();
 }));
 showMeter();
 const options = (id, list, say) => { $(id).innerHTML = list.map(n => `<option value="${n}">${say(n)}</option>`).join(""); if (!list.includes(settings[id])) settings[id] = list[Math.floor(list.length / 2)]; $(id).value = settings[id]; };
@@ -1527,7 +1599,7 @@ options("top", [60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180], n 
 function showRamp() {
   $("rampOn").checked = settings.ramp; $("rampBox").hidden = !settings.ramp;
   let bpm = settings.bpm, bars = 0, secs = 0;
-  while (bpm < settings.top) { bars += settings.every; secs += settings.every * 60 * BAR / bpm; bpm += settings.step; }
+  while (bpm < settings.top) { bars += settings.every; secs += settings.every * 60 * BARLEN / bpm; bpm += settings.step; }
   const m = Math.round(secs / 60);
   $("rampHelp").textContent = !bars ? "El tempo ya está en el tope. Elegí un «Hasta» más alto."
     : `De ${settings.bpm} a ${settings.top} BPM en ${bars} ${bars === 1 ? "compás" : "compases"}, ${secs < 50 ? `unos ${Math.round(secs / 5) * 5 || 5} segundos` : m === 1 ? "cerca de 1 minuto" : `unos ${m} minutos`}. Después se queda ahí.`;
@@ -1542,12 +1614,13 @@ document.querySelectorAll("[name=hands]").forEach(x => {
   x.addEventListener("change", () => { settings.hands = x.value; saveSettings(); $("handsHelp").textContent = HANDS_HELP[x.value]; });
 });
 $("handsHelp").textContent = HANDS_HELP[settings.hands];
-const mixable = () => chosen().some(f => f.n > 2 && !f.fixed);
-const mixNames = () => FAM === FAMILIES.ter ? "corcheas o semicorcheas" : FAM === FAMILIES.oct ? "tresillos o fusas" : "tresillos o semicorcheas";
+const mixable = () => kinds().some(k => chosen(k).some(f => f.n > 2 && !f.fixed));
+const mixNames = () => FAMS[0] === FAMILIES.ter ? "corcheas o semicorcheas" : FAMS[0] === FAMILIES.sex ? "semicorcheas o fusas" : FAMS[0] === FAMILIES.oct ? "tresillos o fusas" : "tresillos o semicorcheas";
+const mixSample = () => ({ ter: "negra y corchea", sex: "corchea y semi", oct: "una semi y dos fusas", bin: "una corchea y dos semis" })[Object.keys(FAMILIES).find(k => FAMILIES[k] === FAMS[0])];
 const LEVEL_HELP = {
   easy: () => mode !== "rud" ? "Figuras enteras, una por pulso." : "Los rudimentos más básicos, tal como se escriben.",
   mid: () => mode === "rud" ? "Más rudimentos. Primero cada uno escrito y después sus manos en figuras combinadas."
-    : mixable() ? `Combina figuras dentro del pulso, como ${FAM === FAMILIES.ter ? "negra y corchea" : FAM === FAMILIES.oct ? "una semi y dos fusas" : "una corchea y dos semis"}.` : `Para que combine figuras, tildá también ${mixNames()}.`,
+    : mixable() ? `Combina figuras dentro del pulso, como ${mixSample()}.` : `Para que combine figuras, tildá también ${mixNames()}.`,
   hard: () => mode === "rud" ? "Los 18 rudimentos, con sus manos en muchas más combinaciones, silencios y contratiempos."
     : mixable() ? "Muchas más combinaciones, con silencios y contratiempos." : `Suma silencios y contratiempos. Con ${mixNames()} aparecen muchas más combinaciones.`
 };
@@ -1585,7 +1658,7 @@ $("file").addEventListener("change", async () => {
     const found = await analyze(buffer);
     if (job !== songJob) return;
     song = { ...found, all: found.beats, one: 0, buffer, audio: buffer, k: 1, name: f.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ") };
-    $("songOpts").hidden = false; songInfo(); showSetup();
+    $("songOpts").hidden = false; layBeats(); songInfo(); showSetup();
   } catch (e) {
     if (job !== songJob) return;
     $("songInfo").classList.add("bad");
@@ -1594,13 +1667,13 @@ $("file").addEventListener("change", async () => {
   $("toggle").disabled = false; $("file").value = "";
 });
 function songInfo() {
-  song.period = median(song.beats.slice(1).map((b, i) => b - song.beats[i]));
+  song.period = median(song.all.slice(1).map((b, i) => b - song.all[i]));
   const d = Math.round(song.audio.duration);
   $("songInfo").classList.remove("bad");
   $("songInfo").textContent = `Pulso detectado: ${Math.round(60 / song.period)} BPM. Dura ${Math.floor(d / 60)}:${String(d % 60).padStart(2, "0")}. Usá auriculares con cable.`;
   $("dbl").disabled = song.period < 0.4; $("half").disabled = song.period > 1.1;
   $("triple").disabled = song.period < 0.6; $("third").disabled = song.period > 0.75 || song.all.length < 24;
-  $("one").textContent = song.one ? `Correr el «uno» un pulso (corrido ${song.one})` : "Correr el «uno» un pulso";
+  $("one").textContent = song.one ? `Correr el «uno» ${oneStep()} (corrido ${song.one})` : `Correr el «uno» ${oneStep()}`;
   showTempo(); playInfo();
 }
 /* ───────── Tempo de la canción ─────────
@@ -1713,12 +1786,19 @@ const PLAY_HELP = {
 function playInfo() {
   if (!song) return;
   const k = $("play").value;
-  $("playHelp").textContent = `${PLAY_HELP[k]} Son ${songNotes(k).length} notas.` + (k === "beat" || reading() ? "" : ` El color te dice la subdivisión: ${FAM.say}.`) + " Las manos salen al azar.";
+  $("playHelp").textContent = `${PLAY_HELP[k]} Son ${songNotes(k).length} notas.` + (k === "beat" || reading() ? "" : ` El color te dice la subdivisión: ${kinds()[MIX && FAMS[0].split === 3 ? 1 : 0].say}.`) + " Las manos salen al azar.";
 }
 $("play").addEventListener("change", () => { playInfo(); resize(); });
 const mids = b => b.slice(1).map((x, i) => (x + b[i]) / 2);
 // Cambia la grilla de pulsos; el «uno» vuelve al primero
-function setGrid(all) { song.all = song.beats = all; song.one = 0; songInfo(); }
+function setGrid(all) { song.all = all; song.one = 0; layBeats(); songInfo(); }
+const oneStep = () => !MIX ? "un pulso" : METER.den === 8 ? "una corchea" : "una semi";
+// Reparte los pulsos en compases desde el «uno». Si son desiguales, parte la grilla en corcheas y las agrupa
+function layBeats() {
+  if (!MIX) return void (song.beats = song.all.slice(song.one));
+  const e = split(song.all, 2); song.beats = [];
+  for (let j = song.one, i = 0; j < e.length; j += METER.group[i++ % BAR]) song.beats.push(e[j]);
+}
 const split = (b, n) => b.flatMap((x, i) => i === b.length - 1 ? [x] : Array.from({ length: n }, (_, j) => x + (b[i + 1] - x) * j / n));
 $("dbl").onclick = () => setGrid(split(song.all, 2));
 $("half").onclick = () => setGrid(song.all.filter((_, i) => i % 2 === 0));
@@ -1728,8 +1808,8 @@ $("third").onclick = () => {                    // de los tres pulsos posibles, 
   const r = power.indexOf(Math.max(...power));
   setGrid(song.all.filter((_, i) => i % 3 === r));
 };
-$("shift").onclick = () => setGrid(FAM === FAMILIES.ter ? song.all.slice(1).map((x, i) => song.all[i] + (x - song.all[i]) / 3) : mids(song.all));
-$("one").onclick = () => { song.one = (song.one + 1) % BAR; song.beats = song.all.slice(song.one); songInfo(); };
+$("shift").onclick = () => setGrid(TER ? song.all.slice(1).map((x, i) => song.all[i] + (x - song.all[i]) / 3) : mids(song.all));
+$("one").onclick = () => { song.one = (song.one + 1) % (MIX ? METER.num : BAR); layBeats(); songInfo(); };
 
 function songNotes(kind) {
   const B = song.beats, out = [];
@@ -1737,12 +1817,12 @@ function songNotes(kind) {
   const bands = { low: bandSlots(song.low), high: bandSlots(song.high) };
   const power = B.map(at);
   for (let i = 0; i < B.length - 1; i++) {
-    const p = B[i + 1] - B[i];
+    const p = B[i + 1] - B[i], GRID = FAMS[i % BAR].grid;
     const near = power.slice(Math.max(0, i - 8), i + 9).sort((a, b) => a - b), ref = near[Math.floor(near.length * 0.75)] || 1;
     const shape = kind === "mix" ? nextBeat(i) : "", n = shape.length;
     const slots = n ? hitsOf(shape).map(j => j / n) : kind === "beat" ? [0]
       : bands[kind] ? bands[kind][i]
-      : spots().filter((s, j) => at(B[i] + s * p) > ref * (j === 0 ? 0.3 : j % 2 ? 0.7 : 0.45) && (j % 2 === 0 || p > 0.11 * GRID));
+      : spots(GRID).filter((s, j) => at(B[i] + s * p) > ref * (j === 0 ? 0.3 : j % 2 ? 0.7 : 0.45) && (j % 2 === 0 || p > 0.11 * GRID));
     const fig = n || (slots.some(s => Math.round(s * GRID) % 2) ? GRID : slots.some(s => s) ? GRID / 2 : 1);
     for (const s of slots) out.push({ time: B[i] + s * p, kind: fig, beat: i, slot: Math.round(s * fig) });
   }
@@ -1754,19 +1834,19 @@ function songNotes(kind) {
 }
 
 // Lugares del pulso donde se busca un golpe: cuatro semis, o seis en ternario. Los pares son corcheas
-const spots = () => Array.from({ length: GRID }, (_, j) => j / GRID);
+const spots = GRID => Array.from({ length: GRID }, (_, j) => j / GRID);
 // Para cada pulso, qué semicorcheas tienen un golpe claro en esa zona de frecuencias
 function bandSlots(env) {
-  const B = song.beats, S = spots(), v = [];
-  for (let i = 0; i < B.length - 1; i++) for (const s of S) {
+  const B = song.beats, v = [];
+  for (let i = 0; i < B.length - 1; i++) v.push(spots(FAMS[i % BAR].grid).map(s => {
     const c = Math.round((B[i] + s * (B[i + 1] - B[i])) / 0.01);
     let m = 0; for (let j = c - 4; j <= c + 4; j++) m = Math.max(m, env[j] || 0);
-    v.push(m);
-  }
-  const top = a => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.88)] || 0, all = top(v);
-  return B.slice(1).map((b, i) => {
-    const need = Math.max(top(v.slice(Math.max(0, (i - 8) * GRID), (i + 9) * GRID)) * 0.5, all * 0.3, 0.01);
-    return S.filter((s, j) => v[i * GRID + j] > need && (j % 2 === 0 || b - B[i] > 0.11 * GRID));
+    return m;
+  }));
+  const top = a => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.88)] || 0, all = top(v.flat());
+  return v.map((row, i) => {
+    const need = Math.max(top(v.slice(Math.max(0, i - 8), i + 9).flat()) * 0.5, all * 0.3, 0.01), n = row.length;
+    return spots(n).filter((s, j) => row[j] > need && (j % 2 === 0 || B[i + 1] - B[i] > 0.11 * n));
   });
 }
 
@@ -1808,7 +1888,7 @@ async function analyze(buffer) {
   for (let i = 0; i <= F; i++) env[i] /= sd;
   const soft = env.map((v, i) => 0.25 * (env[i - 1] || 0) + 0.5 * v + 0.25 * (env[i + 1] || 0));
 
-  return { ...findBeats({ soft, loud, F }, FAM === FAMILIES.ter), env, low, high, raw: { soft, loud, F } };
+  return { ...findBeats({ soft, loud, F }, TER), env, low, high, raw: { soft, loud, F } };
 }
 // Encuentra los pulsos. En ternario busca uno que se parta en tres, no en dos.
 function findBeats({ soft, loud, F }, ternary) {
